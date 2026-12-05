@@ -601,3 +601,125 @@ XTD 迁移候选仍保留在首次提交 `e2c4735` 的文档历史中，但不�
 - 构建和 launch 验证导入 `global_config` 时，可能按既有设计刷新 `nav2_params.yaml`、`nav2_params_3d.yaml`、`mid360.yaml` 等文件。提交前必须检查这些机器相关差异。
 - `build_ros2.sh`、`rviz2.rviz`、Super-LIO/SC-PGO/livox/Livox-SDK2 等既有修改或 gitlink 是否随本次一起提交，应由提交范围明确记录，不能误认为都是连续航点功能的一部分。
 - 提交主仓时应显式列出文件，不使用无差别的 `git add -A`。
+
+---
+
+## 13. 控制器选型与“前进时左右摇摆”排查
+
+### 13.1 当前结论
+
+MPPI 仍是 Nav2 重点发展的预测控制器，不是需要为了“更新”而替换的旧方案。NMPC 也不是 MPPI 的直接替代升级：MPPI 本身属于采样式 MPC，而通常所说的 NMPC 更多指使用非线性模型和 SQP/梯度求解器的轨迹优化。
+
+当前没有证据表明更换 NMPC、RPP 或 Vector Pursuit 能直接解决前进摇摆。应先用速度、odom、TF 和路径数据定位摇摆来源，再决定是否更换控制器。
+
+### 13.2 候选方案边界
+
+| 方案 | 运动模型/适用范围 | 当前可用性与判断 |
+| --- | --- | --- |
+| MPPI | 差速、全向、Ackermann、Legged | 当前已使用；适合保留横移和预测避障 |
+| RPP | 差速、Ackermann、Legged | Humble 已安装；可作为低算力、路径跟踪稳定的 A/B 基线，但不输出横移 |
+| Vector Pursuit | 差速、Ackermann、Legged | Humble 有独立软件包；比传统 Pure Pursuit 更考虑路径朝向，适合低算力对照 |
+| Graceful Controller | 主要是差速 | 当前未安装；不优先用于替代全向 MPPI |
+| DWPP | RPP 的动态窗口扩展，显式考虑速度/加速度约束 | 2026 年加入新版 Nav2；Humble 没有现成实现，不作为当前直接升级项 |
+| NMPC | 取决于自建模型和求解器 | 模型、实时求解和调试成本较高；Humble 无官方现成插件，第三方实现不宜直接视为稳定实车方案 |
+
+RPP/Vector Pursuit 若用于当前 OctoPlanner 路径，需要接受按差速方式跟踪：`vy=0`、必要时原地转向，并确认路径满足相应运动学约束。不能只替换插件而不检查全局路径和底盘模型。
+
+### 13.3 NMPC 的适用条件
+
+只有在主要问题与车辆动态响应密切相关时，例如高速、负载变化、坡地、制动距离、打滑或需要显式加速度/jerk 约束，才值得评估 NMPC。
+
+评估前必须具备：
+
+1. 能反映机器狗实际响应的模型，而不是简单运动学模型；
+2. 与 MPPI 相同的路径、代价图、定位和速度限制；
+3. 明确的求解超时、失败回退和零速策略；
+4. 20 Hz 或更高的有效控制频率及 CPU 预算；
+5. 相同 bag/场景下的跟踪误差、加速度、jerk、停车距离、失败率和计算耗时对比。
+
+如果“不稳”是机身晃动、足端打滑、爬坡姿态或步态问题，Nav2 层 NMPC 无法解决，需要检查下层步态、WBC、接触和全身运动控制。
+
+### 13.4 摇摆来源的四级判据
+
+先在低速、安全场地录制 20～30 秒直线或固定路段数据。空 namespace 使用以下话题；`rkbot` 下加 `/rkbot` 前缀：
+
+```bash
+ros2 bag record /cmd_vel_nav /cmd_vel /lio/robo/odom /tf /tf_static /plan /planned_path
+```
+
+| 观测结果 | 优先排查 | 处理方向 |
+| --- | --- | --- |
+| `/cmd_vel_nav` 的 `angular.z` 或 `linear.y` 周期性变号 | MPPI critic 冲突、障碍左右交替、路径跟踪权重 | 单独调整 MPPI，不先换控制器 |
+| `/cmd_vel_nav` 较平稳，最终 `/cmd_vel` 来回变化 | velocity smoother 或底盘速度跟踪 | 检查平滑器加减速、超时和底盘响应 |
+| `/cmd_vel` 平稳，但 odom 航向或 `map→odom` 跳变 | LIO、定位、TF | 先修定位/TF，换控制器无效 |
+| `/cmd_vel` 和 odom 均平稳，但机身随步态左右晃 | 步态、WBC、足端接触或机身稳定控制 | 检查底层运动控制 |
+| `/plan` 或 `/planned_path` 相邻重规划路径左右变化 | OctoPlanner 平滑、地图噪声、缓存或重规划 | 查全局路径稳定性 |
+
+### 13.5 当前参数的重点嫌疑
+
+1. **障碍评价过强或过于敏感**
+
+   当前 `ObstaclesCritic` 为：
+
+   - `critical_weight: 300`
+   - `repulsion_weight: 20`
+
+   在点云噪声、狭窄通道或左右代价不对称时，可能形成左右交替修正。可在保留近碰撞保护的前提下，仅降低 `repulsion_weight` 做 A/B，不直接关闭全部碰撞检查。
+
+2. **Omni 横移与航向修正叠加**
+
+   当前 `motion_model: "Omni"`，`vy` 和 `wz` 可同时修正误差。可分别做两个对照：
+
+   - 临时按差速方式运行，令 `vy=0`，观察是否仍左右扭动；
+   - 单独降低角速度及角加/减速度，观察换向是否更柔和。
+
+   每次只改一项，避免无法归因。
+
+3. **PathAlign 参数可能未生效**
+
+   当前 YAML 在 `PathAlignCritic` 下配置了 `forward_point_distance: 0.6`。本机 Humble 的 `path_align_critic.hpp` 显示该 critic 的成员为：
+
+   - `offset_from_furthest_`
+   - `trajectory_point_step_`
+   - `threshold_to_consider_`
+   - `max_path_occupancy_ratio_`
+   - `use_path_orientations_`
+
+   没有 `forward_point_distance`。应通过 `ros2 param dump /controller_server` 和实际参数声明核对，不能假定该项改变了 PathAlign 行为。
+
+4. **速度、减速度和停车阈值不一致**
+
+   - MPPI `vx_max: 3.5` 与“降低速度”的注释不一致，需按实机室内场景重新确认。
+   - smoother `max_velocity: [5.0, 1.2, 4.5]` 大于 MPPI 限制。
+   - `max_decel: [-40.0, -1.8, -8.0]` 的 X 方向减速度几乎没有约束。
+   - `trans_stopped_velocity: 1.5`、`rot_stopped_velocity: 1.5` 作为停车判定阈值偏宽。
+
+   这些不一定直接造成左右摇摆，但会影响急停、目标点收敛、机身点头和速度跟踪，应与摇摆排查分开验证，避免一次修改过多参数。
+
+5. **use_sim_time 的运行场景差异**
+
+   当前 3D YAML 为 `use_sim_time: true`。实机无 `/clock` 时会影响控制和 TF；bag 回放与实机应使用明确区分的 profile，不能混用。
+
+### 13.6 建议实施顺序
+
+1. 低速直线录制上述话题，确认摇摆最早出现在路径、MPPI、smoother、odom/TF 还是机身。
+2. 若来自 MPPI：固定其他条件，依次测试降低 `repulsion_weight`、限制角速度、关闭横移，每次只改一项。
+3. 若路径本身摆动：检查 OctoPlanner 的相邻路径、点云地图和重规划稳定性。
+4. 若为最终速度或底盘问题：检查 smoother 输出、底盘速度跟踪、延迟和步态。
+5. 若确认 MPPI 是振荡来源且调参收益有限：增加独立 RPP 差速 profile，在相同路径和 bag 下做 A/B；仍需先解决路径是否适合差速跟踪。
+6. 只有在动态模型和复杂地形需求明确时，再评估 NMPC；不把更换 NMPC 作为当前首选修复。
+
+### 13.7 验收记录模板
+
+每次试验至少记录：
+
+- 修改的唯一参数或控制器；
+- 相同路段、速度和 bag/实机条件；
+- `wz`、`vy` 的峰峰值、过零次数和主频；
+- 横向误差、航向误差和相邻路径变化；
+- 线速度/角速度、加速度和 jerk；
+- 是否出现急停、停顿、目标点反复修正；
+- CPU、规划/控制耗时和失败次数；
+- 机身晃动是否与步态频率相关。
+
+没有这些对比数据时，不建议一次性重写控制器或同时更换模型、底盘参数。

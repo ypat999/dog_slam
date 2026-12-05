@@ -1,33 +1,33 @@
-# dog_slam 整改规划
+# dog_slam 整改规划（按实际使用边界修订）
 
 - 制定日期：2026-12-05
+- 修订日期：2026-12-05
 - 适用范围：主仓 `dog_slam` 及当前已初始化的子仓库
-- 文档性质：静态代码审查后的整改计划，不代表问题已经在运行时复现
-- 验证边界：尚未执行编译、节点启动、rosbag 回放、仿真或实车测试
+- 文档性质：后续实施计划，不代表所有问题均已在运行时复现
+- 验证边界：本轮仅做静态代码、launch 和 Humble 头文件核对；未编译、未启动节点、未回放 bag
 
-## 1. 背景与目标
+## 1. 本轮确认的使用前提
 
-本轮审查覆盖主仓导航、配置、启动脚本、Web/运维入口，以及 Super-LIO、lidar_localization_ros2、OctoPlanner3D-ROS2、SC-PGO_ROS2、livox_ros_driver2、Livox-SDK2、ndt_omp_ros2 等子仓库。
+以下行为按当前实际使用方式保留，不再作为问题整改：
 
-整改优先解决以下问题：
+1. **不调整现有 TF 发布链**，不重新划分 LIO、定位和 launch 的 TF 权威，不修改现有 `map→odom`、odom/base、静态变换的类型、频率和坐标系。
+2. **不考虑点云断流后的导航降级**。当前前提是断流时机器人无法继续安全行走；不为该场景增加复杂的代价图过期状态机。
+3. **`save_map` 只在启动时配置**，不会运行时临时打开。不实现运行时延迟初始化，不改变存图线程模型。
+4. **定位 deactivate 只发生在启动阶段的循环流程**，正常导航期间不会进入 inactive；不增加运行时 lifecycle 停止配准的改造。
+5. **SC-PGO 已取消 ScanContext**，主要使用 odom 进行回环；此前离线、在线均可用。不再建议恢复 `sc` 模式或把 PCM/z 门控当作在线必需能力。
+6. **目标平台固定 ROS 2 Humble**，当前代码长期使用且构建无问题。构建脚本已由用户修正，不再把依赖清单、RPATH、PCL 版本和构建 fail-fast 列为本轮任务。
+7. **保留 `pkill -9 -f` 的停止方式**。这是为了解决部分进程无法正常退出而采用的现有手段，不改为优雅停止流程。
+8. **`global_config` 就是用于自动生成、更新配置的模块**。保留 import 时更新 YAML 的职责，不改为纯读取模块，也不要求源码目录只读运行。
+9. **`zsi_tools` 下部分模块没有源码，只有编译产物，这些产物必须继续跟踪**。不清理 `install/build/Log`，不统一执行 `git rm --cached`。
+10. **Web/rosbridge 只在机器人直连环境使用**。不增加认证、TLS、SSH 凭据治理或网络安全改造。
+11. 本机缺少部分实机地图和数据目录属于环境差异，不作为路径错误；但 `/home/ywj/` 等固定 home 前缀仍需环境变量化。
+12. 当前导航以单点目标为主；连续目标路径是本次需要新增设计和实施的重点。
 
-1. TF、话题和命名空间契约不唯一，导致定位与导航结果不确定。
-2. 点云、TF、定位或规划失效后，下游仍可能把旧数据当作有效数据。
-3. 已确认的空指针、生命周期、重复初始化和缓存失效问题。
-4. 构建依赖、安装产物、systemd 服务和停止流程不可复现。
-5. 配置导入时修改源码、机器路径散落、测试和仓库卫生不足。
+## 2. 当前基线
 
-本计划不要求一次性重写导航或定位架构。原则是：
+主仓文档首次提交为 `e2c4735 docs: add repository remediation plan`，本文是在该提交基础上的修订，尚未创建新的提交。
 
-- 先加观测和回归，再改行为；
-- 每次只处理一条明确的故障链；
-- 优先小步提交，保留可回退开关；
-- 不用无人机参数、PX4 逻辑或实验性算法替代机器狗自身验证；
-- 任何速度、避障和恢复动作的调整都必须经过回放、仿真和受控实车验证。
-
-## 2. 当前基线与工作区注意事项
-
-主仓已与 `origin/main` 对齐于 `f2944a0`。审查时各主要子仓库工作树版本如下：
+主要子仓库工作树版本：
 
 | 仓库 | 当前工作树提交 | 说明 |
 | --- | --- | --- |
@@ -39,619 +39,464 @@
 | OctoPlanner3D-ROS2 | `796b9f0` | 已是远端当前版本 |
 | ndt_omp_ros2 | `69f399f` | 无更新 |
 
-以上 5 个前进的 gitlink 尚未在主仓提交。主仓还保留以下既有本地修改：
+上述 gitlink 以及现有机器参数是否提交，应与代码整改分开处理。不要使用 `git add -A`，避免把无关本地修改混入。
 
-- `FAST_LIO_ROS2_edit/config/mid360.yaml`
-- `nav2_dog_slam/config/nav2_params.yaml`
-- `nav2_dog_slam/config/nav2_params_3d.yaml`
-- `nav2_dog_slam/config/rviz2.rviz`
+## 3. 整改总览
 
-因此，后续实施时必须注意：
+按以下顺序实施：
 
-1. 不要使用 `git add -A` 或 `git add .`，避免把机器参数和未验证 gitlink 混入无关提交。
-2. 若采纳子仓库新版本，应先完成兼容性构建和 bag 回归，再由主仓单独提交 gitlink。
-3. 若暂不采纳，应明确恢复到主仓记录版本，或在提交说明中记录验证范围。
-4. 修改参数前保存当前机器 profile；不要用通用默认值覆盖实机标定值。
-
-## 3. 验收环境与通用要求
-
-### 3.1 建议建立三类验证环境
-
-- **静态检查环境**：YAML/XML 解析、Python 语法、launch 展开、路径与依赖检查。
-- **回放/仿真环境**：固定 rosbag、时钟、TF 和地图，不驱动实车。
-- **受控实车环境**：架空或低风险场地，验证最终速度仲裁、制动和底盘超时。
-
-### 3.2 固定回归数据
-
-至少整理以下场景，每个场景保留输入 bag、地图版本、参数版本和预期结果：
-
-1. 正常建图、正常定位与导航。
-2. 点云包含 NaN/Inf、空云、点数不足和时间戳异常。
-3. 雷达或 LIO 停流、IMU 断档、TF 停止更新。
-4. 初始位姿错误、初始配准失败、长走廊退化和定位绑架。
-5. 动态障碍消失、旧障碍残留、后方恢复空间受限。
-6. 全局地图不可达、规划耗时过长、规划进程退出。
-7. Nav2/定位节点崩溃、地图文件缺失、PCD 缓存损坏。
-8. 长时间静止运行，检查 Path、内存和消息带宽增长。
-
-### 3.3 每个故障项的统一验收指标
-
-- 是否有明确的新鲜度、激活状态或错误码；
-- 是否停止继续发布无效 TF、路径、代价或速度；
-- 是否有限频且可定位原因的日志；
-- 是否能在故障恢复后自动回到可用状态；
-- 是否存在重启风暴、重复初始化或多个恢复动作互相抢占；
-- CPU、内存、规划耗时、TF 跳变和消息带宽是否有前后对比。
-
-## 4. 分阶段任务
+| 优先级 | 工作项 | 是否改变运行行为 |
+| --- | --- | --- |
+| P0 | 删除无效的 `enable_map_odom_tf` 参数，固定保持现有 TF 发布 | 不改变 TF 行为 |
+| P0 | 固定 home 路径环境变量化，保留 `global_config` 写配置机制 | 路径解析可变，生成逻辑不变 |
+| P0 | 话题、action 和 Web 接口适配 namespace | 空 namespace 行为不变 |
+| P1 | 校准 BT 超时参数及注释 | 改变等待窗口，不改变规划算法 |
+| P1 | 支持连续目标路径 `NavigateThroughPoses` | 新增能力，需重点测试 |
+| P1 | 修复少量实际使用中会遇到的 OctoPlanner 配置/缓存问题 | 仅在对应场景生效 |
+| P2 | 保留有价值的诊断、回放测试和 XTD 可选修复 | 按需实施 |
 
 ---
 
-## 阶段 A：先确定系统边界和安全基线
+## 4. TF 参数清理：只删开关，不动链路
 
-### A1. 统一 TF 树的唯一发布者
+### 4.1 目标
 
-**优先级：P0**
+`enable_map_odom_tf` 当前没有实际控制发布逻辑，保留它会造成“设为 false 就能关闭 TF”的误解。按用户要求：**删除该配置项，定位节点固定发布现有 `map→odom`**。
 
-**涉及位置：**
+### 4.2 修改范围
 
-- `Super-LIO/src/super_lio/launch/Livox_mid360.py`
-- `Super-LIO/src/super_lio/src/ros/ROSWrapper.cpp`
-- `lidar_localization_ros2/src/lidar_localization_component.cpp`
-- `lidar_localization_ros2/param/localization_dog.yaml`
-- `nav2_dog_slam/launch/lio_nav2_unified_3d.launch.py`
+子仓库：`lidar_localization_ros2`
 
-**已确认问题：**
+- `src/lidar_localization_component.cpp`
+  - 删除 `declare_parameter("enable_map_odom_tf", false)`；
+  - 删除参数回调中对应的分支；
+  - 删除 `get_parameter(...)`；
+  - 删除启动日志中的该项；
+  - **保留现有 `map→odom` 发布代码及其调用条件、消息类型和时间戳逻辑。**
+- `include/lidar_localization/lidar_localization_component.hpp`
+  - 删除 `bool enable_map_odom_tf_{false};`。
+- 狗实际使用的 `param/localization_dog.yaml`
+  - 删除 `enable_map_odom_tf: true`。
+- 其他 benchmark/城市数据集 YAML
+  - 若这些 profile 仍需维护，可批量删除该无效项；若只关注狗配置，可暂不改动，避免扩大 diff。
+- 相关脚本生成的 benchmark 配置模板可同步删除，但不是狗运行的前置条件。
 
-- Super-LIO launch 发布静态 `map→odom`、`world→imu`、`world→base_footprint`。
-- LIO 运行时也发布动态 odom/base 相关 TF。
-- 定位节点另外发布 `map→odom`。
-- `enable_map_odom_tf` 当前只被读取和打印，没有门控实际发布。
-- 定位的动态 `map→odom` 使用 `StaticTransformBroadcaster`。
+### 4.3 明确不做
 
-**整改步骤：**
+- 不把 `StaticTransformBroadcaster` 改成动态 broadcaster；
+- 不删除 Super-LIO launch 中的任何静态 TF；
+- 不合并或重命名 frame；
+- 不增加 TF 多权威检测器；
+- 不改变 `localization_dog.yaml` 中其他定位参数。
 
-1. 画出 2D/3D、建图/定位、有无 `rkbot` 命名空间下的实际 TF 树。
-2. 明确：
-   - LIO 是 `odom/world→base` 的唯一发布者；
-   - 定位是 `map→odom` 的唯一发布者；
-   - `base_link/base_footprint` 的静态安装关系由 URDF 或一个固定来源发布。
-3. 删除重复的静态 identity TF 和重复动态广播。
-4. 让 `enable_map_odom_tf` 控制全部 `map→odom` 发布路径。
-5. 将会随定位修正变化的 `map→odom` 改为普通 `TransformBroadcaster`；仅在确认语义确实静态时使用 `/tf_static`。
-6. 为建图模式保留明确的 profile，避免未启动定位时缺少 `map→odom`。
-7. 在启动检查中输出每对关键 frame 的预期发布者。
+### 4.4 验收
 
-**验收标准：**
-
-- 同一时刻不存在两个节点发布同一动态变换。
-- `enable_map_odom_tf: false` 时，`/tf` 与 `/tf_static` 均不再出现该定位发布者产生的 `map→odom`。
-- 连续定位修正时，TF 监听端无 multiple-authority、外推或旧静态变换覆盖导致的跳变。
-- 建图、定位和回放三种模式均有完整且无环的 TF 树。
-
-**回退方式：**
-
-保留独立的 TF profile 开关；出现问题时可恢复旧 launch，但不得长期保留多个权威发布者。
+1. 干净构建 `lidar_localization_ros2`。
+2. 使用狗现有 profile 启动，确认 `map→odom` 仍按原行为出现。
+3. 修改或删除旧 YAML 中残留的 `enable_map_odom_tf` 不再影响启动；未声明参数不会触发异常。
+4. 对比修改前后的 `/tf`、`/tf_static` 和定位轨迹，确认没有因删除开关带来的行为变化。
 
 ---
 
-### A2. 统一命名空间、话题、frame 和机器路径契约
+## 5. 路径环境变量化与 namespace 适配
 
-**优先级：P0**
+### 5.1 home 路径环境变量化
 
-**涉及位置：**
+#### 目标
 
-- `nav2_dog_slam/config/nav2_params*.yaml`
-- `nav2_dog_slam/launch/navigation_launch*.py`
-- `nav2_dog_slam/launch/lio_nav2_unified*.launch.py`
-- `Super-LIO/src/super_lio/launch/Livox_mid360.py`
-- `global_config/global_config/__init__.py`
-- Web JS 与远端脚本
+保留主机 profile 和 `global_config` 自动更新 YAML 的方式，只消除 `/home/ywj`、`/home/ztl`、旧 `/home/ywj/git` 等硬编码前缀。
 
-**已确认问题：**
+#### 建议变量
 
-- 3D YAML 同时存在 `/lio/robo/odom`、`/rkbot/lio/cloud_body` 和相对话题。
-- `navigation_launch_3d.py` 声明了 `pointcloud_topic`，但对应参数重写被注释。
-- 当前 `DESKTOP-ypat` 的 `global_config` 默认 PCD、2D 地图和 OctoPlanner 路径不存在；工作区 `nav2_params.yaml` 另有未提交的仓库内地图覆盖。实际生效值取决于 launch 是否再次调用配置写入，必须先核对。
-- Web 的 `/cmd_vel`、`/goal_pose`、`/initialpose` 使用全局绝对名称，可能绕过命名空间。
+在 `global_config` 顶部集中定义：
 
-**整改步骤：**
+| 变量 | 用途 | 未设置时的兼容默认值 |
+| --- | --- | --- |
+| `DOG_SLAM_HOME` | 当前 `dog_slam` 仓库根目录 | `$HOME/dog_slam` |
+| `DOG_SLAM_GIT_HOME` | 旧 profile 中 `$HOME/git/dog_slam` 一类仓库根目录 | `$DOG_SLAM_HOME`；确有独立目录时单独设置 |
+| `DOG_SLAM_DATA_HOME` | `slam_data`、`pcd`、`save_data` 等数据根目录 | `$HOME` |
+| `DOG_SLAM_BAG_HOME` | bag 根目录，可选 | 沿用各主机现有 bag 路径或 `$DOG_SLAM_DATA_HOME` |
 
-1. 为每个 profile 定义一份机器可读的接口清单：`namespace`、`odom`、`cloud`、`scan`、`map`、`cmd_vel`、`frame`。
-2. 优先使用相对话题，由 launch 的 namespace 统一展开；确需绝对话题时必须显式命名并做断言。
-3. 恢复或删除无效的 launch 参数重写，避免“声明了但不生效”。
-4. 将机器相关路径移到本地 profile 或环境变量；启动前检查地图、PCD 和 URDF 是否存在且可读。
-5. 对 Web、RViz、命令行脚本使用同一套命名空间规则。
-6. 增加 launch 展开后的契约测试，比较发布者与订阅者，而不是只检查 YAML 字符串。
+为了兼容不同主机的目录布局，路径表达式应在 profile 解析时统一展开，而不是在几十个字符串中分别调用 `os.path.expanduser`。
 
-**验收标准：**
+示例：
 
-- 空命名空间和 `rkbot` 两种模式下，所有关键话题均能正确连接。
-- 不存在启动后才发现的地图路径错误。
-- `ros2 topic info` 中关键话题的发布者、订阅者数量符合预期。
-- Web 目标点、初始位姿和速度不会误发到其他机器人。
+```python
+from pathlib import Path
 
----
+DOG_SLAM_HOME = Path(os.environ.get("DOG_SLAM_HOME", Path.home() / "dog_slam")).expanduser()
+DOG_SLAM_GIT_HOME = Path(os.environ.get("DOG_SLAM_GIT_HOME", DOG_SLAM_HOME)).expanduser()
+DOG_SLAM_DATA_HOME = Path(os.environ.get("DOG_SLAM_DATA_HOME", Path.home())).expanduser()
+```
 
-### A3. 为最终速度输出增加独立失效保护
+随后将 profile 中相应字符串改为由这些根目录拼接。比如：
 
-**优先级：P0**
+- `$DOG_SLAM_HOME/LIO-SAM_MID360_ROS2_PKG/...`
+- `$DOG_SLAM_DATA_HOME/slam_data/grid_map/map.yaml`
+- `$DOG_SLAM_DATA_HOME/slam_data/3d_map/<map>.pcd`
+- `$DOG_SLAM_DATA_HOME/save_data/`
 
-**涉及位置：**
+旧 `/home/ywj/git/dog_slam` profile 不应直接替换成当前仓库路径后声称已经验证；应保留 `DOG_SLAM_GIT_HOME` 映射，由实际部署机器设置。
 
-- Nav2 controller、velocity smoother、behavior server
-- LIO、定位、TF 和 OctoPlanner 心跳
-- 底盘接收端（需另行确认）
+#### 保留行为
 
-**现状：**
+- `update_nav2_params()`、`update_lio_params()`、`update_super_lio_params()`、`update_octoplanner_params()` 继续按原逻辑运行；
+- 导入时仍可更新对应 YAML；
+- 主机名分支可保留；
+- 本机没有实机地图时只记录为“部署前需设置正确的数据根目录”，不要求创建空文件。
 
-已有 smoother 的 `velocity_timeout` 和零速发布，但不能覆盖 behavior 直接发布 `/cmd_vel`、LIO/TF 停滞或规划线程卡死等全部故障。底盘 MCU 是否另有速度超时也尚未核实。
+#### 验收
 
-**整改步骤：**
+1. 未设置新环境变量时，原 `/home/ywj/dog_slam` 与 `/home/ztl/...` 常用 profile 能映射到各自 `$HOME` 下的对应目录。
+2. 设置 `DOG_SLAM_HOME=/data/dog_slam`、`DOG_SLAM_DATA_HOME=/data/robot` 后，生成的路径全部使用新前缀。
+3. `global_config` 仍能正常更新现有 YAML，更新内容除路径前缀外不变。
+4. 输出一次脱敏后的最终路径清单，供实机核对；不在文档中保存密码等敏感信息。
 
-1. 梳理 `/cmd_vel` 的全部发布者和 remap。
-2. 确定唯一最终速度仲裁点，避免多个 watchdog 与 Nav2 互相抢占。
-3. 监视：
-   -  odom 时间戳和 TF 新鲜度；
-   - 点云/定位状态；
-   - controller、planner 和 behavior 心跳；
-   - 最终速度命令的持续时长与新鲜度。
-4. 故障触发后按风险分级：暂停、取消目标、零速；恢复需迟滞和明确条件。
-5. 与底盘固件确认通信超时、最后速度保持和急停逻辑。
+### 5.2 namespace 适配范围
 
-**验收标准：**
+#### 目标
 
-- 停 odom、停 TF、停 planner、杀 controller 四类故障均能在规定时间内输出零速并取消目标。
-- 恢复后不会自动突然继续旧目标。
-- behavior 恢复/后退动作也经过同一速度仲裁。
-- 实车验证在受控条件下进行，并记录实际停车距离和延迟。
+同一份 launch/YAML/Web 配置在空 namespace 与 `rkbot` 下都能正确连接；**只改话题/action 名称，不改 TF frame 发布链**。
 
----
+#### 当前需要处理的点
 
-## 阶段 B：修复传感器输入和导航状态有效性
+1. `nav2_params_3d.yaml` 的 `controller_server.odom_topic` 当前为绝对 `/lio/robo/odom`，应改为：
+   - 与实际 Super-LIO 输出一致的相对话题，例如由 launch 注入 `lio/odom`；或
+   - 根据 namespace 显式生成 `/<ns>/lio/odom`。
+2. `pointcloud_topic` 当前硬编码 `/rkbot/lio/cloud_body`。应由 `navigation_launch_3d.py` 的 `pointcloud_topic` 参数统一重写；当前被注释的 `topic` 替换不能直接盲目打开，因为不同插件使用的参数名不同。
+3. `behavior_server.footprint_topic` 的 `/local_costmap/published_footprint` 应使用相对名称或由 namespace 生成。
+4. `goal_pose_interactive_marker.py` 的 `output_topic` 当前固定 `/goal_pose`、`/initialpose`，应改为 launch 传入的 namespace 感知名称。
+5. OctoPlanner 的 `initialpose`、`clicked_point` 和 action 名称要确认在 `PushRosNamespace(ns)` 下的最终展开；如需全局 RViz 话题，应明确保留全局 remap，而不是全部机械加前缀。
+6. Web 的 `CMD_TOPIC`、`GOAL_TOPIC`、`INITIAL_POSE_TOPIC` 当前固定为 `/cmd_vel`、`/goal_pose`、`/initialpose`，应改为使用已有的 `ns()`：
+   - `CMD_TOPIC = ns('/cmd_vel')`，但需先确认 velocity smoother 输出与底盘订阅的实际 remap；
+   - `GOAL_TOPIC = ns('/goal_pose')`；
+   - `INITIAL_POSE_TOPIC = ns('/initialpose')`。
+7. 2D/其他机型 profile 若共用这些 launch，应同步检查，不能只修 `rkbot`。
 
-### B1. 可通行性层增加点云/TF 新鲜度与障碍过期机制
+#### 不做
 
-**优先级：P0**
+- 不修改 `map/odom/base_footprint` 的现有名称和前缀规则；
+- 不增加跨机器人 TF 隔离方案；
+- 不改变 `/tf`、`/tf_static` 的全局 remap。
 
-**涉及文件：**
+#### 验收
 
-- `traversability_layer/src/traversability_layer.cpp`
-- `nav2_dog_slam/config/nav2_params_3d.yaml`
+分别在 `ns=''` 和 `ns='rkbot'` 下展开 launch，核对：
 
-**已确认问题：**
-
-- 空云或 TF 失败时，点云处理直接返回。
-- `updateCosts()` 仍可能把层设为 `current_ = true`。
-- `persist_cost: true` 时旧障碍可能长期保留。
-
-**整改步骤：**
-
-1. 记录最近一帧有效点云、最近一次成功 TF 和最近一次代价更新时间。
-2. 区分“暂时无有效地面点”和“传感器/TF 失效”，不能把空结果一律当作无障碍。
-3. 增加 `cloud_timeout`、`tf_timeout`、`cost_ttl` 和可选的机器人位移衰减。
-4. 数据过期时明确设置 non-current，或按策略标记未知/清除旧致命代价。
-5. 将过期事件上报 BT 或导航监控，触发暂停/取消，而不是仅在层内警告。
-6. 为 persistent cost 增加最大保留时间和最大保留距离。
-
-**验收标准：**
-
-- 点云停流后，层状态和导航行为按配置进入过期状态。
-- 障碍消失后，旧代价能在限定时间或距离内清除。
-- TF 失败期间不会继续把新数据写入错误位置。
-- 恢复点云后，代价图能恢复，且不会发生大范围错误清除。
+- LIO odom → controller；
+- LIO cloud → traversability/local costmap；
+- `/goal_pose` → bt_navigator；
+- `/initialpose` → lidar_localization；
+- OctoPlanner action → bt_navigator；
+- `/cmd_vel` 经 smoother/controller/behavior 后到达底盘实际订阅话题；
+- Web 显示和发布使用同一 namespace。
 
 ---
 
-### B2. 定位输入清洗、失败状态和诊断
+## 6. BT 超时：按 Humble 的真实单位调整
 
-**优先级：P1**
+### 6.1 源码结论
 
-**涉及文件：**
+本机 Humble 的 `bt_action_server_impl.hpp` 将以下两个值直接转换为 `std::chrono::milliseconds`：
 
-- `lidar_localization_ros2/src/lidar_localization_component.cpp`
-- `lidar_localization_ros2/include/lidar_localization/lidar_localization_component.hpp`
+- `default_server_timeout`
+- `wait_for_service_timeout`
 
-**整改步骤：**
+因此当前 `nav2_params_3d.yaml` 中：
 
-1. 在体素化和配准前剔除 NaN/Inf、超距和无效时间戳点；处理过滤后的空云和点数不足。
-2. 明确初始配准失败、跟踪失败、退化和人工指定初始位姿四种状态。
-3. 自动配准失败时不要静默伪装成有效定位；是否允许按初始猜测继续，应由显式策略控制。
-4. 增加限频诊断：最近 fitness、接受/拒绝原因、连续失败数、最近成功时间、点云年龄和尝试耗时。
-5. 统一参数热更新语义：
-   - 可即时修改的参数直接生效；
-   - 需重建配准器/滤波器的参数标记为 reconfigure required；
-   - 不支持的修改返回失败，不能只打印 successful。
-6. 限制 `/path` 长度和发布复制成本。
+```yaml
+bt_loop_duration: 100
+default_server_timeout: 20
+wait_for_service_timeout: 10
+```
 
-**验收标准：**
+分别是 **100 ms、20 ms、10 ms**，不是秒。
 
-- NaN、空云和稀疏点不会导致崩溃或异常位姿。
-- 初始失败与人工原点降级在日志、状态和 TF 上可区分。
-- 长时间运行时 Path 点数和 RSS 不持续线性增长。
-- 参数 callback 返回结果与实际行为一致。
+同时，`default_server_timeout` 不是“整个导航或整次规划的总超时”。在 `bt_action_node.hpp` 中，它主要用于：
 
----
+- 等待 action server goal handle 被接受；
+- 取消 goal 时等待取消结果；
+- 与 `bt_loop_duration / 2` 一起限制单次 `spin_until_future_complete`。
 
-### B3. 定位 lifecycle 完整化
+导航执行期间，只要没有新的 goal-handle 等待，BT action 可以持续处于 RUNNING。因此不能简单把它理解为“规划超过 N 秒就失败”。
 
-**优先级：P1**
+### 6.2 建议值
 
-**整改步骤：**
+按你希望使用秒级等待窗口的偏好，并参考现有 `nav2_params_zg_3d_airy.yaml`，建议统一为：
 
-1. 在点云、odom、定时器、配准和位姿发布入口检查 active 状态。
-2. `on_deactivate` 停止不必要的配准、TF 和 Path 发布；如保留订阅，只做有界缓存或直接丢弃。
-3. `on_cleanup` 停止定时器、工作线程并释放地图/配准器。
-4. 明确 configure、activate、deactivate、cleanup 的幂等性。
-5. 对进程崩溃后的重启增加退避、次数上限和地图加载失败诊断，避免重启风暴。
+```yaml
+bt_loop_duration: 100              # ms，即 0.1 s
+default_server_timeout: 20000      # ms，即 20 s，goal 接受/取消等待
+wait_for_service_timeout: 10000    # ms，即 10 s，BT 节点初始化等待 action/service
+```
 
-**验收标准：**
+如果实机冷启动时 OctoPlanner 加载 PCD 超过 10 s，可将 `wait_for_service_timeout` 提高到 `20000`，但应先通过启动日志确认实际耗时。若后续发现取消目标时 BT 可能等待接近 20 s，可将 `default_server_timeout` 下调到 `1000～5000 ms`；这需要结合 action 回调是否被长规划阻塞来决定。
 
-- deactivate 后 CPU 下降，不再发布定位 TF/Path。
-- 重复 activate/deactivate/cleanup/configure 不重复声明参数、不重复创建回调。
-- 地图持续缺失时不会无限快速重启。
+`nav2_params.yaml`、`nav2_params_3d.yaml` 以及实际使用的其他 profile 应保持一致；`nav2_params_zg_3d_airy.yaml` 已使用 `20000/10000`。
 
----
+### 6.3 注释与文档
 
-## 阶段 C：修复 LIO、规划和 PGO 的确定性缺陷
+在 YAML 每项后明确写 `# ms`，避免再次按秒误读。不要新增一个以秒为单位的同名参数，也不要在 launch 中重复做秒到毫秒换算。
 
-### C1. Super-LIO 存图初始化与运行时参数一致
+### 6.4 验收
 
-**优先级：P1**
-
-**涉及文件：**
-
-- `Super-LIO/src/super_lio/src/lio/super_lio.cpp`
-- `Super-LIO/src/super_lio/src/ros/ROSWrapper.cpp`
-
-**已确认问题：**
-
-`point_map_` 和 SaveThread 只在启动 `g_save_map=true` 时创建，但参数 callback 允许运行时打开 `save_map`，后续保存路径可能解引用空对象或没有队列消费者。
-
-**整改步骤：**
-
-1. 优先选择简单方案：将 `save_map` 标记为启动只读参数，运行时修改返回 `SetParametersResult(successful=false)`。
-2. 如果业务确实需要运行时开启，则实现延迟初始化和线程安全启动，并覆盖并发开关与重复保存。
-3. 统一服务名：狗当前配置为 `/map_save_lio`，代码默认值和文档仍有 `/map_save`。
-4. 为保存过程增加状态：空闲、保存中、成功、失败、超时；检查输出文件。
-5. 保存期间避免无限等待，超时后明确恢复 LIO 或返回失败。
-
-**验收标准：**
-
-- false 启动后运行时打开参数会被明确拒绝，或能安全完成初始化和保存。
-- 连续调用保存、保存中再次调用、停止节点等路径均无空指针和死锁。
-- 服务名、调用脚本和文档一致。
-- PCD 文件存在、非空且可重新加载。
+1. 冷启动并记录 OctoPlanner、controller、behavior、bt_navigator 的就绪时间。
+2. 确认不再出现 action server not available after waiting 或 goal acknowledge timeout。
+3. 长规划期间观察 BT 是否仍保持 RUNNING；该参数调整不应意外中断正常长路径规划。
+4. 取消目标时记录取消响应和零速输出，确认 20 s 等待值不会造成不可接受的取消延迟；若延迟明显，优先处理 OctoPlanner 回调阻塞，再下调该值。
+5. 若后续需要“单次规划最长耗时”，应在 OctoPlanner 内实现独立 deadline，不能复用该参数。
 
 ---
 
-### C2. OctoPlanner action、取消、超时与重复初始化
+## 7. 连续目标路径方案
 
-**优先级：P1**
+### 7.1 先区分两种业务模式
 
-**涉及文件：**
+#### 模式 A：连续经过多个目标，不逐点停车
+
+适合巡逻、巡检、多点间连续行驶。
+
+- 使用 `NavigateThroughPoses`；
+- 输入一组有序 `PoseStamped`；
+- BT 使用 `RemovePassedGoals` 动态移除已经通过的点；
+- 每次基于剩余目标规划完整路径；
+- 控制器持续跟踪，接近中间点时不要求精确停车和重新发起导航；
+- 只有最终目标要求目标朝向和精确到达。
+
+这是“顺畅连续目标路径”的首选方案。
+
+#### 模式 B：逐点导航并执行任务
+
+适合每点需要拍照、等待、转向或机械动作。
+
+- 使用 `WaypointFollower` 的 `FollowWaypoints`，或由上层依次调用 `NavigateToPose`；
+- 每个点到达后执行任务，再前往下一点；
+- 可配置失败后继续/停止；
+- 缺点是每段都可能经历到达减速、目标朝向调整和重新规划，不如模式 A 连贯。
+
+如果需求是“不停车穿过多个点”，应实施模式 A，不要用 Web 连续发送多个 `/goal_pose` 代替。新 `/goal_pose` 会抢占当前目标，容易反复取消、重规划和加减速。
+
+### 7.2 当前代码的差距
+
+1. 3D launch 没有启动 `planner_server` 和 `waypoint_follower`；这对模式 A 的 `NavigateThroughPoses` 不是必需的，因为 OctoPlanner 已直接提供 `/compute_path_through_poses`。
+2. `bt_navigator.default_nav_through_poses_bt_xml` 当前为空，因此需要配置专用 BT XML。
+3. `plugin_lib_names` 已包含 `compute_path_through_poses`、`navigate_through_poses` 和 `remove_passed_goals` 等插件。
+4. OctoPlanner 已注册 `compute_path_through_poses` action，但 `executeComputePathThroughPoses()` 当前只取 `goal->goals.back()`，即只规划到最后一个点，中间点会被直接跳过。
+5. 因此，**只打开 Nav2 的 through-poses BT 并不能实现真正的连续航点路径**；必须先修改 OctoPlanner 的分段规划与拼接。
+6. 当前 Web 只发布单点 `/goal_pose`，没有航点列表 UI 或 `NavigateThroughPoses` action 客户端。
+
+### 7.3 推荐实施路线：复用 OctoPlanner 的 ThroughPoses action
+
+#### 第一步：实现多段路径规划
+
+修改：
 
 - `OctoPlanner3D-ROS2/src/octo_planner_rviz_node.cpp`
-- `OctoPlanner3D-ROS2/planner/src/octo_planner_global_planner.cpp`
-- `OctoPlanner3D-ROS2/planner/src/global_planner.cpp`
+- 必要时将单点规划、路径平滑和 `nav_msgs/Path` 转换提取为共享辅助函数，减少与 `executeComputePathToPose()` 的重复。
 
-**整改步骤：**
+建议算法：
 
-1. 为 `makePlan/smoothPath` 增加 deadline、取消检查和失败原因；先确认搜索算法哪些循环可安全插入检查。
-2. 将耗时规划从单线程 action 回调中移出，或使用多线程 executor；修改前梳理 OctoMap、缓存和 goal handle 的共享数据锁。
-3. 明确 `ComputePathThroughPoses` 语义：
-   - 支持途经点则逐段规划并拼接；
-   - 不支持则返回明确错误，不能只取最后一个点。
-4. 插件配置失败时让 lifecycle 进入失败状态，不能在 `is_configured_=false` 时打印 activate 成功。
-5. 将参数声明移到一次性初始化，或使用参数检查/已声明判断，保证 cleanup 后可重复 configure。
-6. 核查 Nav2 planner server 与独立 Octo action 是否重名，明确实际使用哪一个服务端。
-7. 让 `transform_timeout_` 真正用于 TF 查询；统一 `start_z_/goal_z_` 与输入位姿 Z 的叠加语义。
+1. 校验 `goal->goals` 非空，转换到 `frame_id_`，并检查时间戳。
+2. 若 `goal->use_start=true`，使用 `goal->start`；否则通过 `getRobotPose()` 获取当前位置。
+3. 维护 `segment_start`：
+   - 第一段为机器人当前位置或 `goal->start`；
+   - 后续段为上一个航点对应的规划末端。
+4. 对每个航点依次执行：
+   - 坐标转换和高度处理；
+   - `makePlan(segment_start, segment_goal)`；
+   - `smoothPath()`；
+   - 检查路径非空、长度和相邻点连续性；
+   - 将该段追加到总路径；
+   - 更新下一段起点。
+5. 拼接时去掉重复连接点，检查段间位置跳变。
+6. 中间点朝向默认由路径切线决定；只有最终点使用 `goals.back().pose.orientation`。如果业务要求在某个中间点保持指定朝向，需要额外定义“朝向约束点”，因为普通 Path 跟踪不会在每个中间点强制停车转向。
+7. 任一段失败时返回 `ABORTED`，结果中可保留已经成功的前缀路径和 `planning_time`，日志指出失败的航点索引。
+8. 每段规划前后检查取消请求；多段规划应能在两段之间响应取消。
+9. 发布拼接后的总 `/plan`，供 RViz/Web 显示。
 
-**验收标准：**
+#### 第二步：增加 BT XML
 
-- 长规划期间可以取消并接收新目标。
-- 不可达目标在限定时间内结束并返回原因。
-- 无效 PCD 时 Nav2 不会显示插件已成功激活。
-- 连续 cleanup→configure 不抛重复参数声明异常。
-- 途经点行为与 action 定义一致。
+新增或复用：
 
----
+- `nav2_dog_slam/config/navigate_through_poses_w_replanning_and_recovery_3d.xml`
 
-### C3. OctoPlanner 缓存正确性
+建议以 Humble 自带的 through-poses BT 为基础，但要适配当前 3D 架构：
 
-**优先级：P1**
+- `ComputePathThroughPoses` 的 `planner_id="GridBased"`；
+- `RemovePassedGoals` 的 `radius` 不应直接照搬 `0.7 m`，应根据狗的定位误差、路径跟踪误差和航点间距标定；
+- 全局失败恢复中的 `global_costmap/clear_entirely_global_costmap` 在当前 3D 模式没有 global costmap，应替换为现有可用的局部恢复或 `AlwaysSuccess`，避免恢复分支本身失败；
+- `Spin` 对机器狗是否安全需单独确认，初期可只保留清局部代价、等待和受限后退；
+- 重规划频率先从较低值开始，避免多个长 OctoPlanner 规划任务重叠。
 
-**整改步骤：**
+在 `nav2_params_3d.yaml` 中设置：
 
-1. 为 PCD/BT 内容计算哈希，纳入缓存键。
-2. 将 `cost_scaling_factor`、机器人半径、分辨率、支撑/膨胀参数和算法版本统一纳入键。
-3. 缓存写入采用临时文件加原子 rename，避免崩溃留下半文件。
-4. 提供 `force_rebuild` 和缓存诊断信息：命中/未命中原因、地图哈希、参数哈希。
-5. 缓存目录不得污染源码目录；路径应可配置。
+```yaml
+default_nav_through_poses_bt_xml: "<由 launch 注入的实际绝对路径>"
+```
 
-**验收标准：**
+不要继续依赖 `/home/ywj` 固定路径；由 `global_config`/launch 使用第 5 节的路径变量生成或重写。
 
-- 同大小、同点数但障碍位置不同的 PCD 不会错误命中旧缓存。
-- 只修改代价参数也会使相关缓存失效。
-- 损坏或不完整缓存可自动重建。
+#### 第三步：确认 action 名称和 namespace
 
----
+`bt_navigator` 的 `ComputePathThroughPoses` BT 节点与 OctoPlanner 必须在同一 namespace 下解析到同一 action。当前没有 `planner_server`，因此不会出现两个同名 through-poses 服务端；但仍需用：
 
-### C4. SC-PGO 在线/离线契约和安装边界
+```bash
+ros2 action info /compute_path_through_poses
+```
 
-**优先级：P2**
+确认实际只有 OctoPlanner 一个服务端。有 namespace 时使用对应的 `/<ns>/compute_path_through_poses`。
 
-**涉及文件：**
+#### 第四步：提供航点输入接口
 
-- `SC_PGO_ROS2/config/btc_config.yaml`
-- `SC_PGO_ROS2/src/laserPosegraphOptimization.cpp`
-- `SC_PGO_ROS2/utils/python/offline_loop_closure.py`
-- `SC_PGO_ROS2/CMakeLists.txt`
-- `SC_PGO_ROS2/package.xml`
+按使用场景选择，不必同时实现：
 
-**整改步骤：**
+1. **命令行/上层程序**：调用 `/navigate_through_poses`，发送 `nav2_msgs/action/NavigateThroughPoses`。
+2. **RViz**：使用 Nav2 的航点/Nav Through Poses 工具，或增加发布 `PoseArray` 的辅助节点。
+3. **Web**：增加“连续目标模式”和航点列表，使用 roslibjs 的 action client 发送 goals；保留单点模式。
+4. **逐点任务模式**：另行接入 `FollowWaypoints`，不要把任务动作塞进纯路径跟踪 BT。
 
-1. 列出 `sc`、`btc`、`odom_only` 在在线和离线链路中的实际支持矩阵。
-2. 对未实现在线路径的选项返回配置错误，或明确标注仅离线有效。
-3. 将 `loop_z_gate`、PCM、cross-floor 等参数按 online/offline 分组，避免误认为在线已生效。
-4. 移除离线入口中的硬编码 install 绝对路径，改为包共享目录、环境变量或命令行参数。
-5. 安装 `utils/python` 及必要配置；声明 GTSAM、pybind11 和 Python 依赖。
-6. 为数据格式识别、配置转换、z 门控和 PCM 添加小样本测试。
+Web 实现时还应将 `/navigate_through_poses`、`/navigate_to_pose` 等 action 名称纳入 namespace 管理，并支持取消当前目标。
 
-**验收标准：**
+### 7.4 滚动重规划与“顺畅”的关系
 
-- 配置文档与代码行为一致。
-- 仅 source install 后可从其他目录运行离线工具。
-- 干净环境可解析全部构建依赖。
-- 同一 bag 的 online/offline 输出和回环数量可复现。
+即使生成了完整的多点路径，当前 BT 的周期重规划仍会重新调用 `ComputePathThroughPoses`。如果每次都从机器人当前位置规划到所有剩余航点，计算量会随航点数增加。
 
----
+建议分两阶段：
 
-## 阶段 D：构建、部署和运维可复现
+- **第一阶段**：先实现完整分段路径，沿用当前周期性整体重规划，验证功能和跟踪连续性。
+- **第二阶段**：若航点较多或规划耗时明显，再优化为：
+  - `RemovePassedGoals` 及时移除已通过点；
+  - 只规划到下一个或有限个前瞻航点，再将后续段拼接；
+  - 缓存未变化的后续段；
+  - 限制重规划频率，避免上一次规划尚未结束又启动下一次。
 
-### D1. 修正构建脚本与依赖清单
+不要一开始就引入复杂的滚动航点状态机。
 
-**优先级：P1**
+### 7.5 验收标准
 
-**整改步骤：**
-
-1. `build_ros2.sh` 增加 fail-fast，并记录每个包/阶段的退出码。
-2. 删除或设为可选不存在的 `faster_lio`、`direct_lidar_inertial_odometry` 构建项。
-3. 补全 `package.xml` 中实际使用的构建、执行和测试依赖，重点核查：
-   - Super-LIO：Glog、std_srvs；
-   - basic：PCL 版本与 Ubuntu 发行版约束；
-   - nav2_dog_slam：MPPI、behaviors、velocity_smoother、pointcloud_to_laserscan、traversability_layer、Octo/LIO/定位相关包；
-   - OctoPlanner：PCL、OpenMP。
-4. 在干净 Humble 环境执行 rosdep 和 `--packages-up-to` 构建。
-5. 检查 OctoPlanner 的安装 RPATH，移除对 build 树的运行时依赖。
-6. 检查所有 launch 引用的 Python 脚本和可执行文件是否已安装。
-
-**验收标准：**
-
-- 任一包构建失败时脚本立即失败，不会被最后一条命令掩盖。
-- 干净环境可以一条命令完成所需依赖解析与构建。
-- 仅保留 install 目录、移开 build 目录后，插件和节点仍可加载运行。
-- `colcon test` 能发现真实新增测试，而不是只执行 lint。
+1. 发送 A→B→C 三个可行目标，总路径依次经过 B 附近和 C，而不是只到 C。
+2. 中间点不需要停车，控制器无明显因重新提交单点目标造成的停顿。
+3. 已通过的中间点会从剩余 goals 中移除，不会在重规划时反复回到旧点。
+4. 把 B 放到不可达区域时，返回失败并指出索引，不会悄悄跳过 B。
+5. 取消、抢占和新目标不会产生两个同时写路径的请求。
+6. 空 goals、单 goal、`use_start=true/false`、跨 frame 目标均有明确结果。
+7. 大地图下记录每段规划耗时、总规划耗时、重规划间隔和 CPU；必要时降低频率或做前瞻分段。
+8. 在实机上标定 `RemovePassedGoals.radius` 和最终朝向精度，避免漏点或绕回。
 
 ---
 
-### D2. 修正 systemd 路径、停止流程和保存收尾
+## 8. 其他保留的小幅改进
 
-**优先级：P1**
+以下项不改变用户已明确的使用方式，可按实际遇到的问题安排。
 
-**整改步骤：**
+### 8.1 OctoPlanner 配置失败与重复 configure
 
-1. 修正 `auto_buildmap.service`、`auto_buildmap.zg.service` 中不存在的根目录脚本路径，实际脚本位于 `scripts/`。
-2. 将 service 中的用户、仓库路径、环境文件和地图输出路径参数化。
-3. 用 systemd 或独立进程组管理停止顺序，替代宽泛的 `pkill -9 -f`。
-4. 停止时先 SIGTERM，并为地图保存、PCD 动态剔除和 rosbag 收尾预留足够时间。
-5. 保存完成后校验 PCD/地图/rosbag；失败时返回明确状态。
-6. 将 `systemd-analyze verify` 和 Exec 路径存在性检查加入静态测试。
+**保留原因：** 属于插件自身的生命周期正确性，不涉及 TF、点云断流或正常运行时 deactivate。
 
-**验收标准：**
+建议：
 
-- 所有 unit 的 ExecStart/ExecStop 均指向存在且可执行的文件。
-- 正常停止不会误杀无关 ROS 进程。
-- 地图未保存或文件损坏时，停止结果明确为失败。
-- 超时强杀只作为最后手段，并记录原因。
+- PCD/OctoMap 初始化失败时，不要让 `activate()` 打印成功；应返回失败并保留明确错误。
+- 参数声明前检查 `has_parameter`，或将声明集中到只执行一次的位置，保证 cleanup 后再次 configure 不重复声明。
+- 无效地图时直接阻止导航进入 active，而不是等第一次 `createPlan()` 才返回空路径。
 
----
+验收：无效 PCD、有效 PCD、cleanup→configure 循环均有确定结果。
 
-### D3. 重新标定 Nav2/BT 超时和速度限制
+### 8.2 OctoPlanner 缓存键
 
-**优先级：P1**
+**保留原因：** 旧地图或旧代价参数缓存可能直接影响路径正确性。
 
-**整改步骤：**
+建议缓存键至少包含：
 
-1. 在配置中注明 Humble 的 BT 超时参数单位；本机实现按毫秒解释。
-2. 根据 OctoPlanner 启动和 PCD 加载耗时设置 `wait_for_service_timeout`，不要保留无依据的 10 ms。
-3. 将 action server 就绪检查与 launch 延迟启动改为事件驱动或服务等待。
-4. 统一 controller、smoother、behavior、goal checker 的速度和停止判据。
-5. 对 MPPI、smoother 中明显偏高的速度、减速度和停止阈值进行实车制动标定，不能直接沿用无人机或其他机型数值。
+- PCD 文件内容哈希，而不只是路径、文件大小和点数；
+- OctoMap 分辨率；
+- 机器人半径、支撑/膨胀参数；
+- `cost_scaling_factor`；
+- 平滑参数和算法版本。
 
-**验收标准：**
+验收：
 
-- 冷启动加载大地图时，首次导航目标不会因服务等待过短而失败。
-- 规划耗时和 BT 超时匹配，超时后能明确失败或重试。
-- 实际最大速度、加速度、停车距离符合底盘安全约束。
+- 同大小、同点数但障碍位置不同的 PCD 不命中旧缓存；
+- 只修改代价参数也会使缓存失效；
+- 损坏的缓存可自动重建。
 
----
+### 8.3 定位诊断和 Path 长度
 
-### D4. Web 与远程运维安全
+**保留原因：** 只增加可观测性，不改变 TF 发布和正常运行状态。
 
-**优先级：P2，但涉及实车运动命令，应在联网前处理**
+建议：
 
-**整改步骤：**
+- 限频输出最近 fitness、连续失败次数、最近成功时间和拒绝原因；
+- 为定位 `/path` 设置点数/时长上限，避免长期运行时无限增长；
+- 参数热更新中，能即时生效的才返回成功，需重新初始化的参数明确提示。
 
-1. 移除脚本中的明文密码，改用 SSH key、受限账号和 sudo 白名单。
-2. 不再默认使用 `StrictHostKeyChecking=no`；固定已知主机指纹。
-3. rosbridge 只绑定可信网卡或本机，通过带认证和 TLS 的受控代理暴露。
-4. 对 `/cmd_vel`、目标点、初始位姿和地图保存等操作增加权限控制。
-5. Web 话题统一继承机器人命名空间。
-6. 日志不得输出密码、token、私钥和完整连接凭据。
+不实施“初始定位失败后禁止发 TF”的行为改变，除非后续单独提出需求。
 
-**验收标准：**
+### 8.4 动作取消与规划耗时
 
-- 未授权网络客户端不能发送运动、重定位或存图命令。
-- 仓库扫描不到真实密码和私钥。
-- 多机器人环境下 Web 控制不会跨命名空间发布。
+与连续目标一起做最小改进：
 
----
+- 在分段规划循环之间响应取消；
+- 给多段总规划设置可配置的总段数和总耗时上限；
+- 记录每段耗时，便于判断是否需要异步规划。
 
-## 阶段 E：配置治理、测试和仓库清理
+暂不强制将整个 OctoPlanner 改为多线程 executor；若长规划已经导致取消和其他回调严重阻塞，再单独处理共享 OctoMap、缓存和 goal handle 的并发保护。
 
-### E1. 取消 `global_config` 的 import 副作用
+### 8.5 导航速度参数
 
-**优先级：P1**
+用户要求“timeout 应该为秒，帮我调”，经源码核对，Humble 这里实际单位是毫秒，因此按第 6 节调整，不按秒写数值。
 
-**整改步骤：**
-
-1. 将 `global_config` 改为纯配置读取和路径解析模块。
-2. 删除 import 时打开并改写 YAML 的逻辑。
-3. 通用 YAML 只保留默认值；机器相关配置使用环境变量、未入库的本地 profile 或部署时生成的文件。
-4. launch 通过参数字典或 `RewrittenYaml` 注入路径、namespace、话题和 frame。
-5. 对必需配置执行 schema/路径校验，并给出具体字段和主机名。
-6. 在迁移期提供一次性 `render_profile.py`（如确有必要），显式生成配置，而不是自动回写源文件。
-
-**验收标准：**
-
-- import 前后所有受跟踪 YAML 的哈希不变。
-- 源码目录只读时 launch 仍能运行。
-- 多进程同时启动不会竞争改写同一 YAML。
-- 切换主机/profile 不需要修改受跟踪源码。
+速度、加速度、`trans_stopped_velocity` 和恢复后退距离不属于 timeout。若后续觉得单点/多点切换时有明显顿挫，再根据底盘制动和实测跟踪误差单独标定，不与 BT 超时混改。
 
 ---
 
-### E2. 建立最小自动化回归测试
+## 9. 可选迁移项的取舍
 
-**优先级：P1**
+XTD 迁移候选仍保留在首次提交 `e2c4735` 的文档历史中，但不作为本轮必做项。按当前边界，建议只在出现对应故障时摘取：
 
-**建议第一批测试：**
+1. Super-LIO IMU 时间断档恢复、点数越界保护、扫描尾部点时间过滤。
+2. 定位输入先过滤 NaN/Inf 和距离，再体素化。
+3. 配准 fitness 限频诊断。
+4. OctoPlanner 连续规划失败逃逸和搜索 deadline。
+5. 停图保存结果校验；但保留现有 `pkill -9` 停止方式，不重写停止脚本。
+6. Web PCD Worker 解析与降采样；仅在直连环境出现大点云卡顿（如确实需要）时实施。
 
-| 包/模块 | 测试内容 |
-| --- | --- |
-| 主仓配置 | YAML/XML 解析、路径存在、namespace/话题/frame 契约、service Exec 路径 |
-| traversability_layer | 空云、NaN、TF 失败、点云超时、代价 TTL、恢复 |
-| lidar_localization | 输入清洗、deactivate 行为、TF 开关、参数 callback、Path 长度 |
-| OctoPlanner | 缓存键、重复 configure、无效 PCD、途经点、取消与超时 |
-| Super-LIO | 存图参数/初始化状态、时间断档和点数边界（可先纯函数测试） |
-| SC-PGO | 数据格式识别、配置转换、z 门控、PCM 小样本 |
-| 速度仲裁 | 心跳超时、零速、恢复迟滞、唯一写者 |
+明确不迁移：
 
-**CI 建议：**
+- 任何改变 TF 权威或精准降落独占 TF 的逻辑；
+- 点云断流安全状态机；
+- 无人机速度/IMU/voxel/规划参数；
+- PX4 offboard、解锁、降落和 RTL；
+- SC-PGO ScanContext 恢复或在线/离线架构统一；
+- 城市 NDT 阈值和大规模 GTSAM/small_gicp 架构改造；
+- 运行时动态打开 `save_map` 的复杂恢复机制。
 
-1. 先跑低成本的静态检查和 Python 测试。
-2. 再跑选中包的构建与 CTest。
-3. 对固定小型 bag 做回放 smoke test；大地图和实车回归可放在手动 workflow。
-4. 保存测试日志、参数哈希和地图版本，避免“测试通过但无法复现输入”。
+## 10. 建议提交拆分
 
----
+1. `chore(config): remove unused map-odom tf switch`
+   - 只含 `enable_map_odom_tf` 删除及必要 YAML 清理，不改 TF。
+2. `refactor(config): expand home paths from environment variables`
+   - 只含 `global_config` 路径根目录展开，保留写 YAML 行为。
+3. `fix(launch): make navigation topics namespace-aware`
+   - 只含话题、marker、Web 和 action 名称适配。
+4. `fix(nav): correct BT timeout units and defaults`
+   - 调整实际使用的 YAML 和 ms 注释。
+5. `feat(planner): plan and concatenate through-pose segments`
+   - OctoPlanner 多目标分段规划及测试。
+6. `feat(nav): enable continuous navigate-through-poses BT`
+   - 新 BT XML、bt_navigator 配置和 launch 路径注入。
+7. `feat(web): add continuous goal mode`（如需要）
+   - Web 航点列表和 action 客户端。
+8. `fix(planner): harden lifecycle and cache keys`
+   - 独立于连续目标提交，便于回退。
+9. `chore(submodule): pin verified revisions`
+   - 仅在构建和 bag/实车验证后提交 gitlink。
 
-### E3. 清理仓库产物并明确子模块发布流程
+## 11. 实施前仍需确认的少量信息
 
-**优先级：P2**
+1. 实际部署使用哪一份 Nav2 YAML、哪个 namespace，以及 `/cmd_vel` 的最终订阅关系。
+2. 连续目标的中间点允许的通过半径，以及是否必须保持各点朝向。
+3. 航点数量级、地图大小、可接受的完整路径规划时间。
+4. `DOG_SLAM_HOME`、`DOG_SLAM_DATA_HOME` 在实机上的真实目录布局。
+5. 当前前进的 5 个子模块版本是否已在目标 Humble 环境编译和运行。
 
-**整改步骤：**
-
-1. 盘点已跟踪的 `build/`、`install/`、`log/`、`Log/`、PCD、地图和调试输出。
-2. 对需要保留的地图/模型使用 Git LFS、独立数据仓或发布产物，不要混入源码提交。
-3. 更新 `.gitignore`，但对已跟踪文件使用单独的 `git rm --cached` 提交，避免与代码修复混杂。
-4. 为主仓和子仓库记录：
-   - 稳定分支；
-   - 验证过的提交；
-   - 子模块更新和回退步骤；
-   - gitlink 必须由主仓单独提交。
-5. 禁止 fresh clone 后直接使用各子仓未经验证的分支最新提交作为部署版本。
-
-**验收标准：**
-
-- fresh clone + submodule update 能得到与部署说明一致的版本。
-- 源码提交中不再包含构建产物和临时日志。
-- 主仓 `git status` 能清楚区分机器配置、gitlink 和正式代码改动。
-
----
-
-## 5. 建议实施顺序与提交拆分
-
-以下顺序强调先保证可观测、可回退，再改变运动行为。
-
-| 批次 | 内容 | 建议提交 |
-| --- | --- | --- |
-| 1 | 静态契约检查、当前 profile 路径清单、回归场景清单 | `test(config): add launch and path contract checks` |
-| 2 | TF 唯一权威、`enable_map_odom_tf`、定位 lifecycle | `fix(tf): make localization the sole map-odom authority` |
-| 3 | 命名空间/话题统一、机器路径外置 | `fix(launch): unify topics and externalize machine paths` |
-| 4 | traversability 新鲜度与代价 TTL | `fix(costmap): invalidate stale cloud and expired obstacles` |
-| 5 | 定位输入清洗、诊断、Path 上限 | `fix(localization): reject invalid clouds and bound diagnostics/path` |
-| 6 | Super-LIO 存图状态与服务名 | `fix(lio): make map saving lifecycle explicit` |
-| 7 | OctoPlanner 配置失败、重复 configure、缓存键 | `fix(planner): harden lifecycle and cache invalidation` |
-| 8 | OctoPlanner 取消/超时/途经点 | `feat(planner): support cancellable bounded planning` |
-| 9 | 构建依赖、RPATH、脚本 fail-fast | `fix(build): declare runtime deps and fail on build errors` |
-| 10 | systemd、停止和存图收尾 | `fix(system): graceful shutdown and validated map save` |
-| 11 | BT/速度参数标定 | `fix(nav): align timeouts and velocity limits with chassis` |
-| 12 | global_config 去副作用 | `refactor(config): remove import-time YAML mutation` |
-| 13 | 清理产物、子模块基线与 CI | `chore(repo): remove generated artifacts and document submodule baseline` |
-| 14 | 验证后的子模块 gitlink | `chore(submodule): pin verified component revisions` |
-
-每个代码提交应附带：
-
-- 问题现象和触发条件；
-- 修改范围；
-- 测试命令和结果；
-- 是否改变参数或 TF/话题契约；
-- 回放/实车验证情况；
-- 回退方法。
-
-## 6. 风险与暂缓事项
-
-以下内容不建议与基础整改同时进行：
-
-1. 一次性升级全部定位算法、GTSAM/small_gicp 或 NDT 架构。
-2. 直接移植无人机精准降落、独占 TF、PX4 offboard 和飞行安全状态机。
-3. 未标定就采用 XTD 的速度、 voxel、IMU 噪声、规划膨胀和 CPU 绑核参数。
-4. 在没有共享数据锁和取消检查的情况下，贸然把 OctoMap 规划改为多线程。
-5. 未确认真实触发频率前，引入复杂的自动重定位/恢复状态机。
-6. 在没有底盘超时和制动数据时，仅依赖上层 watchdog 保证实车安全。
-
-以下事项需要在实施前进一步确认：
-
-- 当前实际部署使用哪份 YAML、哪个 namespace 和哪个 LIO 算法；
-- 底盘 MCU 是否已有 cmd_vel 超时；
-- 狗的雷达安装位置、frame 名称和 IMU 外参；
-- 地图文件的真实存储位置与发布方式；
-- 哪些 Web/远程访问处于可信内网；
-- 5 个已前进子模块版本是否已在目标机编译和运行过。
-
-## 7. 完成定义
-
-一轮整改只有同时满足以下条件才可标记完成：
-
-1. 对应问题有源码或运行时复现记录。
-2. 有至少一个自动化回归测试，或明确记录无法自动化的原因。
-3. 相关 bag/仿真场景通过，关键指标有前后对比。
-4. 不引入新的 TF 多权威、话题断链、速度写者竞争或重启风暴。
-5. 干净构建、安装目录运行和启动停止流程验证通过。
-6. 配置、服务名、话题和回退方式已同步到使用文档。
-7. 主仓只提交经过验证的源码、配置和子模块指针，不混入无关机器改动。
-
-## 附录：XTDrone2 可选迁移候选
-
-以下内容来自对 XTDrone2_ego_planner 主仓及子仓库近一年提交的筛选，仅作为独立候选池，不与本计划中的确定性缺陷混为同一批次。移植时应摘取最小相关代码块，不直接合并实验分支。
-
-| 候选 | 参考提交 | 建议落点 | 前置条件与风险 |
-| --- | --- | --- | --- |
-| Super-LIO IMU 时间断档后的基准恢复 | `36d3329` | `ESKF.cpp` 前向积分时间管理 | 回放 IMU 断流，确认不会产生预测跳变 |
-| 点云超过 20000 点的截断与兜底 | `36d3329`、`355c719` | 降采样出口、Observe、地图更新 | 同时检查定长掩码和 `width/height`，避免只改一处 |
-| 去畸变陀螺仪减零偏 | `355c719` | Super-LIO 去畸变路径 | 使用同一时刻 ESKF `bg`，核对静止和转向效果 |
-| 剔除超出 IMU 覆盖范围的尾部点 | `b528aec` | 点云时间筛选 | 确认自定义点云与 PointCloud2 的时间语义 |
-| 定位输入先距离/无效点过滤再体素化 | `e44cd64` | `lidar_localization_component.cpp` | 先补 NaN、空云和稀疏点回归；不能声称 GICP 必现 NDT 崩溃 |
-| 定位崩溃恢复和生命周期轮询 | `5303530`、`9769c13` | 狗专用定位 launch 与进程监控 | 限制重启频率，地图持续失败时不得重启风暴 |
-| 初始定位失败策略 | `71aac2b` | 定位状态机与 TF 发布 | 必须区分人工原点与自动配准失败，可能改变现有开机行为 |
-| 配准 fitness 与失败原因限频诊断 | `14d63f7`、`80c2db3` | 定位点云回调和诊断状态 | 与本计划 B2 合并实施，避免重复日志 |
-| 规划连续失败逃逸和墙钟上限 | `54b11b7`、`b426f9e` | OctoPlanner 搜索/action | 与 C2 的取消、deadline 和共享数据锁一起设计 |
-| 规划放弃后的零速/心跳思想 | `31df2f8`、`0bb8f0b` | 最终速度仲裁与独立 watchdog | 不得引入多个 `/cmd_vel` 写者，优先实施 A3 |
-| 误回环 z 门控、鲁棒核和 PCM | `a5ce287` | SC-PGO 离线/在线回环链路 | 原提交主要涉及离线 Python，阈值需用狗的数据标定 |
-| 停图保存与录制收尾校验 | `65471eb`、`49d1a21`、`9cdaa87` | 建图停止脚本和 systemd | 与 D2 合并，保存耗时和文件完整性必须实测 |
-| Web Worker 解析 PCD、降采样与点数上限 | `5e81c5a`、`38484cb` | 3D Web 查看器 | 文件接口限制目录，默认只绑定可信网络 |
-| 资源遥测和故障注入回归 | `17712ec`、`2d3baa5` | 导航监控与 CI 故障场景 | 先覆盖停帧、TF 过期、规划卡死和 Nav2 崩溃 |
-
-不建议直接迁移：无人机速度/IMU/voxel/规划参数、PX4 offboard 与解锁降落逻辑、精准降落独占 TF、城市 NDT 阈值、实验性 Trust/Anchor/GICP/重力观测机制，以及未经狗数据验证的 CPU 绑核和丢帧策略。
+这些信息不影响先做 TF 开关清理、home 路径变量化和 BT 超时修正；连续航点的通过半径、重规划频率和 UI 形式可在第一版回放后标定。

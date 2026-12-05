@@ -3,8 +3,9 @@
 - 制定日期：2026-12-05
 - 修订日期：2026-12-05
 - 适用范围：主仓 `dog_slam` 及当前已初始化的子仓库
-- 文档性质：后续实施计划，不代表所有问题均已在运行时复现
-- 验证边界：本轮仅做静态代码、launch 和 Humble 头文件核对；未编译、未启动节点、未回放 bag
+- 文档性质：整改计划 + 首轮实施记录
+- 当前状态：TF 开关清理、路径变量化、namespace 适配、BT 超时和连续航点后端已完成首轮代码修改及编译检查；尚未做运行时和实车验证
+- 验证边界：已完成 Python/YAML/XML 静态检查、相关 ROS 包编译、参数重写测试和定位规则实验；未启动完整导航栈、未调用真实 action、未回放 bag、未做实车测试
 
 ## 1. 本轮确认的使用前提
 
@@ -25,7 +26,11 @@
 
 ## 2. 当前基线
 
-主仓文档首次提交为 `e2c4735 docs: add repository remediation plan`，本文是在该提交基础上的修订，尚未创建新的提交。
+文档提交记录：
+
+- `e2c4735 docs: add repository remediation plan`：初版整改规划。
+- `5fd115a docs: refine remediation scope and through-pose plan`：按实际使用边界收缩范围，并补充连续航点设计。
+- 本次提交：补充首轮实施状态和使用说明。
 
 主要子仓库工作树版本：
 
@@ -52,7 +57,7 @@
 | P0 | 话题、action 和 Web 接口适配 namespace | 空 namespace 行为不变 |
 | P1 | 校准 BT 超时参数及注释 | 改变等待窗口，不改变规划算法 |
 | P1 | 支持连续目标路径 `NavigateThroughPoses` | 新增能力，需重点测试 |
-| P1 | 修复少量实际使用中会遇到的 OctoPlanner 配置/缓存问题 | 仅在对应场景生效 |
+| P1 | OctoPlanner 配置失败、重复 configure 和缓存键 | **本轮未实施**，后续单独处理 |
 | P2 | 保留有价值的诊断、回放测试和 XTD 可选修复 | 按需实施 |
 
 ---
@@ -500,3 +505,99 @@ XTD 迁移候选仍保留在首次提交 `e2c4735` 的文档历史中，但不�
 5. 当前前进的 5 个子模块版本是否已在目标 Humble 环境编译和运行。
 
 这些信息不影响先做 TF 开关清理、home 路径变量化和 BT 超时修正；连续航点的通过半径、重规划频率和 UI 形式可在第一版回放后标定。
+
+---
+
+## 12. 首轮实施记录（2026-12-05）
+
+### 12.1 已完成
+
+#### TF 开关清理
+
+- 删除 `lidar_localization_ros2` 中 `enable_map_odom_tf` 的声明、读取、动态回调、日志和成员变量。
+- 同步清理狗配置、其他参数 profile、benchmark 模板和生成脚本中的同名项。
+- 未修改任何 `map→odom` 发布调用、广播类型、TF 频率或其他静态变换。
+
+#### home 路径变量化
+
+- `global_config` 新增：
+  - `DOG_SLAM_HOME`：当前 `dog_slam` 仓库根目录，默认 `~/dog_slam`。
+  - `DOG_SLAM_GIT_HOME`：旧 `git/dog_slam` 布局的仓库根目录，默认回退到 `DOG_SLAM_HOME`。
+  - `DOG_SLAM_DATA_HOME`：`slam_data`、PCD、保存数据等根目录，默认 `~`。
+- 主机 profile 中的 `/home/ywj`、`/home/ztl` 和旧 `/home/ywj/git/dog_slam` 已替换为上述变量。
+- 环境变量会在 profile 展开前注册到进程环境，并继续传递给子进程。
+- `global_config` 自动更新 Nav2、FAST-LIO、Super-LIO、OctoPlanner YAML 的职责保持不变。
+- 统一 3D launch 在导入 `global_config` 失败时的兜底路径也改为由上述变量推导。
+
+#### namespace 适配
+
+- 3D 导航的 controller odom 改为相对话题 `lio/robo/odom`。
+- traversability 点云由统一 launch 根据 LIO 类型注入，默认 Super-LIO 为 `lio/cloud_body`。
+- behavior footprint、`goal_pose`、`initialpose`、定位输入和内部速度话题改为相对名称。
+- Web 的目标点、初始点和速度发布使用已有 `ns()` 规则。
+- `/tf`、`/tf_static` 和 RViz 的 `/clicked_point` 保持全局 remap，TF 链未改。
+- `PushRosNamespace` 的外层命名空间会传递给被 include 的定位 launch；其 `namespace=''` 不会覆盖为绝对根命名空间。
+
+#### BT 超时
+
+- `nav2_params.yaml`、`nav2_params_3d.yaml` 调整为：
+  - `bt_loop_duration: 100` ms；
+  - `default_server_timeout: 20000` ms；
+  - `wait_for_service_timeout: 10000` ms。
+- 其他机型 profile 未批量修改。
+- 已明确 `default_server_timeout` 不是整次规划或导航总超时。
+
+#### 连续航点后端
+
+- OctoPlanner 的 `executeComputePathThroughPoses` 已改为逐段规划全部 goals，不再只取最后一个点。
+- 支持 `use_start=true/false`、段间去重、路径拼接、切线朝向、最终目标朝向、失败索引、成功前缀和 `planning_time`。
+- 取消检查发生在每段规划之前及单次规划返回之后，不能中断正在执行的 A*/平滑调用。
+- 新增 `navigate_through_poses_w_replanning_and_recovery_3d.xml`，使用：
+  - `RemovePassedGoals`；
+  - `ComputePathThroughPoses`；
+  - `FollowPath`；
+  - 局部清图、等待和受限后退。
+- 未启用 global costmap 清理和 Spin。
+- `navigation_launch_3d.py` 新增 `odom_topic`、`nav_through_poses_bt_xml` 参数，并修正默认 `params_file` 和包 share 目录。
+- `global_config` 更新单点 BT 路径时，只在连续航点配置为空时填入新 BT；已有非空配置不会被覆盖。
+
+### 12.2 Web 限制
+
+当前 `nav2_dog_slam/web/libs/roslib.min.js` 中的 ActionClient 是 ROS1 actionlib 接口，不能直接作为 ROS2 `NavigateThroughPoses` 客户端。因此本轮没有添加 Web 航点列表或“连续导航”按钮，也没有用连续发布 `/goal_pose` 冒充连续航点。
+
+当前可用方式：
+
+1. 上层程序调用 `NavigateThroughPoses` action；
+2. 命令行发送 `nav2_msgs/action/NavigateThroughPoses`；
+3. 如后续确需 Web 航点，增加一个 ROS2 桥接节点或升级为支持 ROS2 actions 的 rosbridge/roslib 方案。
+
+### 12.3 已执行验证
+
+- OctoPlanner `octo_planner_rviz_node` 目标编译、链接成功。
+- `global_config`、`lidar_localization_ros2`、`nav2_dog_slam` colcon 构建成功。
+- Python `py_compile` 通过。
+- Nav2 YAML 和新 BT XML 解析通过。
+- `git diff --check` 通过（按仓库既有 CRLF 情况忽略行尾空白）。
+- `DOG_SLAM_HOME/GIT_HOME/DATA_HOME` 展开测试通过。
+- `rkbot` 下 `RewrittenYaml` 的根节点包装、odom、点云和连续 BT 路径替换测试通过。
+- `run_experiment_suite.py` 执行通过；该结果只覆盖定位规则夹具，不代表完整定位运行时验证。
+- `ros2 launch nav2_dog_slam navigation_launch_3d.py --show-args` 可加载，新 BT 默认路径指向 `nav2_dog_slam` 安装目录。
+
+### 12.4 尚未验证
+
+- 完整 LIO、定位、Nav2、OctoPlanner 启动。
+- `/tf`、`/tf_static`、odom、点云和 `/cmd_vel` 的实际连接。
+- `NavigateThroughPoses` 的 A→B→C 实跑。
+- 空 goals、单 goal、`use_start`、不可达中间点、取消和新目标抢占。
+- `RemovePassedGoals.radius=0.7 m` 是否适合实机。
+- 连续重规划的 CPU、路径耗时和行驶平顺性。
+- 实车速度、制动和最终底盘订阅话题。
+
+### 12.5 提交与工作区注意事项
+
+- 主仓两个文档提交 `e2c4735`、`5fd115a` 已存在；本次实施记录随后续提交处理。
+- 定位仓的 TF 清理和 launch 修改应分别形成独立提交，并放在 `main` 分支；不要只留在 detached HEAD。
+- OctoPlanner 修改位于子仓，主仓需要提交新的 gitlink，其他人才能取得多航点实现。
+- 构建和 launch 验证导入 `global_config` 时，可能按既有设计刷新 `nav2_params.yaml`、`nav2_params_3d.yaml`、`mid360.yaml` 等文件。提交前必须检查这些机器相关差异。
+- `build_ros2.sh`、`rviz2.rviz`、Super-LIO/SC-PGO/livox/Livox-SDK2 等既有修改或 gitlink 是否随本次一起提交，应由提交范围明确记录，不能误认为都是连续航点功能的一部分。
+- 提交主仓时应显式列出文件，不使用无差别的 `git add -A`。

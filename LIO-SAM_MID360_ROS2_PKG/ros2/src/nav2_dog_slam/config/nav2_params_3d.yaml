@@ -11,7 +11,7 @@
 # =============================================================================
 controller_server:
   ros__parameters:
-    use_sim_time: false
+    use_sim_time: true
     
     controller_frequency: 20.0
     failure_tolerance: 3.0
@@ -20,7 +20,7 @@ controller_server:
     min_y_velocity_threshold: 0.1
     min_theta_velocity_threshold: 0.1
 
-    odom_topic: "/lio/robo/odom"
+    odom_topic: "lio/robo/odom"
     publish_zero_velocity: true
     
     controller_plugins: ["FollowPath"]
@@ -170,7 +170,7 @@ controller_server:
 # =============================================================================
 velocity_smoother:
   ros__parameters:
-    use_sim_time: false
+    use_sim_time: true
     smoothing_frequency: 20.0
     scale_velocities: false
     feedback: "OPEN_LOOP" 
@@ -192,7 +192,7 @@ velocity_smoother:
 local_costmap:
   local_costmap:
     ros__parameters:
-      use_sim_time: false
+      use_sim_time: true
       update_frequency: 10.0
       publish_frequency: 10.0
       global_frame: odom  # 使用odom（局部规划）
@@ -242,7 +242,7 @@ local_costmap:
       traversability_layer_local:
         plugin: "traversability_layer::TraversabilityLayer"
         enabled: true
-        pointcloud_topic: /rkbot/lio/cloud_body
+        pointcloud_topic: lio/cloud_body
         base_frame: base_footprint
         max_obstacle_height: 1.0
         min_obstacle_height: -1.0
@@ -310,7 +310,7 @@ local_costmap:
 # =============================================================================
 lifecycle_manager:
   ros__parameters:
-    use_sim_time: false
+    use_sim_time: true
     autostart: true
     node_names: ['controller_server', 'behavior_server', 'bt_navigator', 'velocity_smoother']
     bond_timeout_ms: 10000
@@ -320,16 +320,16 @@ lifecycle_manager:
 # =============================================================================
 bt_navigator:
   ros__parameters:
-    use_sim_time: false
+    use_sim_time: true
     global_frame: map
     robot_base_frame: base_footprint
-    bt_loop_duration: 100
-    default_server_timeout: 20
-    wait_for_service_timeout: 10
+    bt_loop_duration: 100              # ms
+    default_server_timeout: 20000      # ms（20 s），goal 接受/取消等待
+    wait_for_service_timeout: 10000    # ms（10 s），等待 action/service 就绪
     
     # 行为树配置 - OctoPlanner适配器提供ComputePathToPose接口
-    default_nav_to_pose_bt_xml: "/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/navigate_to_pose_w_replanning_and_recovery_3d.xml"
-    default_nav_through_poses_bt_xml: ""  # 禁用：3D 导航不使用 navigate_through_poses
+    default_nav_to_pose_bt_xml: "/home/ywj/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/navigate_to_pose_w_replanning_and_recovery_3d.xml"
+    default_nav_through_poses_bt_xml: ""  # 由 launch 注入 3D 连续航点 BT
     
     # Groot监控
     enable_groot_monitoring: false
@@ -392,10 +392,10 @@ bt_navigator:
 # =============================================================================
 behavior_server:
   ros__parameters:
-    use_sim_time: false
+    use_sim_time: true
     
     behavior_plugins: ["spin", "backup", "drive_on_heading", "wait"]
-    footprint_topic: "/local_costmap/published_footprint"
+    footprint_topic: "local_costmap/published_footprint"
     cycle_frequency: 20.0
     robot_base_frame: "base_footprint"
     local_frame: "odom"

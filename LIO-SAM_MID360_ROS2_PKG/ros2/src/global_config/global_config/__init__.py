@@ -31,6 +31,21 @@ RECORD_ONLY = False  # True: 仅记录数据，不建图（不运行nav2和web�
 # 导航模式配置
 NAVIGATION_MODE = os.environ.get('NAVIGATION_MODE', 'standalone').lower()  # standalone: 独立模式, integrated: 集成模式
 
+# ========== 路径根目录 ==========
+# 保留主机 profile 和自动更新 YAML 的机制，仅将历史固定 home 前缀统一映射到环境变量。
+# DOG_SLAM_GIT_HOME 用于旧 profile 中的 /home/<user>/git/dog_slam 布局；未单独设置时回退到 DOG_SLAM_HOME。
+DOG_SLAM_HOME = os.path.expandvars(os.path.expanduser(
+    os.environ.get('DOG_SLAM_HOME', '~/dog_slam')))
+DOG_SLAM_GIT_HOME = os.path.expandvars(os.path.expanduser(
+    os.environ.get('DOG_SLAM_GIT_HOME', DOG_SLAM_HOME)))
+DOG_SLAM_DATA_HOME = os.path.expandvars(os.path.expanduser(
+    os.environ.get('DOG_SLAM_DATA_HOME', '~')))
+
+# 让 profile 中的 ${DOG_SLAM_*} 占位符可由 expandvars 展开，也传递给子进程。
+os.environ.setdefault('DOG_SLAM_HOME', DOG_SLAM_HOME)
+os.environ.setdefault('DOG_SLAM_GIT_HOME', DOG_SLAM_GIT_HOME)
+os.environ.setdefault('DOG_SLAM_DATA_HOME', DOG_SLAM_DATA_HOME)
+
 # ========== 主机特定的配置字典 ==========
 config_by_machine = {
     'RK3588': {
@@ -40,49 +55,49 @@ config_by_machine = {
         'ONLINE_LIDAR': True,
 
         # RK3588主机配置 - LIO-SAM
-        'LIO_SAM_BASE_CODE_PATH': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/LIO-SAM_MID360_ROS2_DOG/',
-        'DEFAULT_BAG_PATH': '/home/ztl/slam_data/livox_record_tilt_test_crop/',
-        'DEFAULT_RELIABILITY_OVERRIDE': '/home/ztl/slam_data/reliability_override.yaml',
-        'LIO_SAM_DEFAULT_LOAM_SAVE_DIR': '/home/ztl/slam_data/loam/',
+        'LIO_SAM_BASE_CODE_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/LIO-SAM_MID360_ROS2_DOG/',
+        'DEFAULT_BAG_PATH': '${DOG_SLAM_DATA_HOME}/slam_data/livox_record_tilt_test_crop/',
+        'DEFAULT_RELIABILITY_OVERRIDE': '${DOG_SLAM_DATA_HOME}/slam_data/reliability_override.yaml',
+        'LIO_SAM_DEFAULT_LOAM_SAVE_DIR': '${DOG_SLAM_DATA_HOME}/slam_data/loam/',
         
         # RK3588主机配置 - Nav2
-        'NAV2_BASE_CODE_PATH': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/',
-        'NAV2_DEFAULT_MAP_FILE': "/home/ztl/slam_data/grid_map/map.yaml",
-        'NAV2_DEFAULT_WEB_SCRIPT_PATH': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/web/run_web.sh',
-        'NAV2_DEFAULT_BT_XML_PATH': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/navigate_to_pose_w_replanning_and_recovery.xml',
-        'NAV2_DEFAULT_BT_XML_3D_PATH': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/navigate_to_pose_w_replanning_and_recovery_3d.xml',
-        'NAV2_DEFAULT_PARAMS_FILE': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/nav2_params.yaml',
-        'NAV2_DEFAULT_PARAMS_3D_FILE': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/nav2_params_3d.yaml',
+        'NAV2_BASE_CODE_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/',
+        'NAV2_DEFAULT_MAP_FILE': "${DOG_SLAM_DATA_HOME}/slam_data/grid_map/map.yaml",
+        'NAV2_DEFAULT_WEB_SCRIPT_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/web/run_web.sh',
+        'NAV2_DEFAULT_BT_XML_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/navigate_to_pose_w_replanning_and_recovery.xml',
+        'NAV2_DEFAULT_BT_XML_3D_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/navigate_to_pose_w_replanning_and_recovery_3d.xml',
+        'NAV2_DEFAULT_PARAMS_FILE': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/nav2_params.yaml',
+        'NAV2_DEFAULT_PARAMS_3D_FILE': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/nav2_params_3d.yaml',
         
         # RK3588主机配置 - FAST-LIO
-        'FAST_LIO_BASE_CODE_PATH': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/FAST_LIO_ROS2_edit/',
+        'FAST_LIO_BASE_CODE_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/FAST_LIO_ROS2_edit/',
         'FAST_LIO_LIDAR_TYPE': 1,  # 其他主机lidar_type为1
-        'FAST_LIO_MAP_FILE_PATH': '/home/ztl/slam_data/pcd/test.pcd',  # 添加的地图文件路径
+        'FAST_LIO_MAP_FILE_PATH': '${DOG_SLAM_DATA_HOME}/slam_data/pcd/test.pcd',  # 添加的地图文件路径
         
         # RK3588主机配置 - Livox MID360
-        'LIVOX_MID360_CONFIG': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/livox_ros_driver2/config/MID360_config_smalldog.json',
+        'LIVOX_MID360_CONFIG': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/livox_ros_driver2/config/MID360_config_smalldog.json',
         
         # RK3588主机配置 - Super-LIO
-        'SUPER_LIO_BASE_CODE_PATH': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/Super-LIO/',
+        'SUPER_LIO_BASE_CODE_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/Super-LIO/',
         'SUPER_LIO_SAVE_MAP': False,  # 在线机器人需要保存地图
-        'SUPER_LIO_SAVE_MAP_DIR': '/home/ztl/slam_data/pcd',
+        'SUPER_LIO_SAVE_MAP_DIR': '${DOG_SLAM_DATA_HOME}/slam_data/pcd',
         'SUPER_LIO_LIDAR_X': -0.15,  # 雷达x轴偏移量
         'SUPER_LIO_LIDAR_Z': -0.1,  # 雷达z轴偏移量
         'SUPER_LIO_LIDAR_TILT_ANGLE': -30.0,  # 雷达倾斜角度
 
         #SC-PGO
-        'SC_PGO_SAVE_DIRECTORY': '/home/ztl/save_data/',
+        'SC_PGO_SAVE_DIRECTORY': '${DOG_SLAM_DATA_HOME}/save_data/',
         
         # RK3588主机配置 - OctoPlanner3D
-        'OCTOPLANNER_BASE_CODE_PATH': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/OctoPlanner3D-ROS2/',
-        'OCTOPLANNER_PARAMS_FILE': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/OctoPlanner3D-ROS2/config/params.yaml',
+        'OCTOPLANNER_BASE_CODE_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/OctoPlanner3D-ROS2/',
+        'OCTOPLANNER_PARAMS_FILE': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/OctoPlanner3D-ROS2/config/params.yaml',
         
         # RK3588主机配置 - 地图文件
-        # 'NAV2_DEFAULT_MAP_FILE': "/home/ztl/slam_data/grid_map/map.yaml",
-        # 'POINT_CLOUD_MAP_PATH': '/home/ztl/slam_data/3d_map/1f_down10.pcd',
+        # 'NAV2_DEFAULT_MAP_FILE': "${DOG_SLAM_DATA_HOME}/slam_data/grid_map/map.yaml",
+        # 'POINT_CLOUD_MAP_PATH': '${DOG_SLAM_DATA_HOME}/slam_data/3d_map/1f_down10.pcd',
 
-        'NAV2_DEFAULT_MAP_FILE': "/home/ztl/slam_data/grid_map/map_10f.yaml",
-        'POINT_CLOUD_MAP_PATH': '/home/ztl/slam_data/3d_map/10f_down9.pcd',
+        'NAV2_DEFAULT_MAP_FILE': "${DOG_SLAM_DATA_HOME}/slam_data/grid_map/map_10f.yaml",
+        'POINT_CLOUD_MAP_PATH': '${DOG_SLAM_DATA_HOME}/slam_data/3d_map/10f_down9.pcd',
     },
     'RK3588ZG': {
         # RK3588主机配置 - 全局配置
@@ -91,46 +106,46 @@ config_by_machine = {
         'ONLINE_LIDAR': True,
         
         # RK3588主机配置 - LIO-SAM
-        'LIO_SAM_BASE_CODE_PATH': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/LIO-SAM_MID360_ROS2_DOG/',
-        'DEFAULT_BAG_PATH': '/home/ztl/slam_data/livox_record_tilt_test_crop/',
-        'DEFAULT_RELIABILITY_OVERRIDE': '/home/ztl/slam_data/reliability_override.yaml',
-        'LIO_SAM_DEFAULT_LOAM_SAVE_DIR': '/home/ztl/slam_data/loam/',
+        'LIO_SAM_BASE_CODE_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/LIO-SAM_MID360_ROS2_DOG/',
+        'DEFAULT_BAG_PATH': '${DOG_SLAM_DATA_HOME}/slam_data/livox_record_tilt_test_crop/',
+        'DEFAULT_RELIABILITY_OVERRIDE': '${DOG_SLAM_DATA_HOME}/slam_data/reliability_override.yaml',
+        'LIO_SAM_DEFAULT_LOAM_SAVE_DIR': '${DOG_SLAM_DATA_HOME}/slam_data/loam/',
         
         # RK3588ZG主机配置 - Nav2
-        'NAV2_BASE_CODE_PATH': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/',
-        'NAV2_DEFAULT_WEB_SCRIPT_PATH': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/web/run_web.sh',
-        'NAV2_DEFAULT_BT_XML_PATH': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/navigate_to_pose_w_replanning_and_recovery.xml',
-        'NAV2_DEFAULT_BT_XML_3D_PATH': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/navigate_to_pose_w_replanning_and_recovery_3d.xml',
-        'NAV2_DEFAULT_PARAMS_FILE': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/nav2_params_zg_3d_airy.yaml',
-        'NAV2_DEFAULT_PARAMS_3D_FILE': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/nav2_params_zg_3d_airy.yaml',
-        # 'NAV2_DEFAULT_PARAMS_FILE': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/nav2_params_zg_2d_livox.yaml',
+        'NAV2_BASE_CODE_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/',
+        'NAV2_DEFAULT_WEB_SCRIPT_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/web/run_web.sh',
+        'NAV2_DEFAULT_BT_XML_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/navigate_to_pose_w_replanning_and_recovery.xml',
+        'NAV2_DEFAULT_BT_XML_3D_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/navigate_to_pose_w_replanning_and_recovery_3d.xml',
+        'NAV2_DEFAULT_PARAMS_FILE': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/nav2_params_zg_3d_airy.yaml',
+        'NAV2_DEFAULT_PARAMS_3D_FILE': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/nav2_params_zg_3d_airy.yaml',
+        # 'NAV2_DEFAULT_PARAMS_FILE': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/nav2_params_zg_2d_livox.yaml',
         
         # RK3588主机配置 - FAST-LIO
-        'FAST_LIO_BASE_CODE_PATH': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/FAST_LIO_ROS2_edit/',
+        'FAST_LIO_BASE_CODE_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/FAST_LIO_ROS2_edit/',
         'FAST_LIO_LIDAR_TYPE': 1,  # 其他主机lidar_type为1
-        'FAST_LIO_MAP_FILE_PATH': '/home/ztl/slam_data/pcd/test.pcd',  # 添加的地图文件路径
+        'FAST_LIO_MAP_FILE_PATH': '${DOG_SLAM_DATA_HOME}/slam_data/pcd/test.pcd',  # 添加的地图文件路径
         
         # RK3588主机配置 - Livox MID360
-        'LIVOX_MID360_CONFIG': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/livox_ros_driver2/config/MID360_config_zg.json',
+        'LIVOX_MID360_CONFIG': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/livox_ros_driver2/config/MID360_config_zg.json',
         
         # RK3588主机配置 - Super-LIO
-        'SUPER_LIO_BASE_CODE_PATH': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/Super-LIO/',
+        'SUPER_LIO_BASE_CODE_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/Super-LIO/',
         'SUPER_LIO_SAVE_MAP': True,  # 在线机器人需要保存地图
-        'SUPER_LIO_SAVE_MAP_DIR': '/home/ztl/slam_data/pcd',
+        'SUPER_LIO_SAVE_MAP_DIR': '${DOG_SLAM_DATA_HOME}/slam_data/pcd',
         'SUPER_LIO_LIDAR_X': -0.0,  # 雷达x轴偏移量
         'SUPER_LIO_LIDAR_Z': -0.0,  # 雷达z轴偏移量
         'SUPER_LIO_LIDAR_TILT_ANGLE': -11.0,  # 雷达倾斜角度
 
         #SC-PGO
-        'SC_PGO_SAVE_DIRECTORY': '/home/ztl/save_data/',
+        'SC_PGO_SAVE_DIRECTORY': '${DOG_SLAM_DATA_HOME}/save_data/',
         
         # RK3588ZG主机配置 - OctoPlanner3D
-        'OCTOPLANNER_BASE_CODE_PATH': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/OctoPlanner3D-ROS2/',
-        'OCTOPLANNER_PARAMS_FILE': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/OctoPlanner3D-ROS2/config/params.yaml',
+        'OCTOPLANNER_BASE_CODE_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/OctoPlanner3D-ROS2/',
+        'OCTOPLANNER_PARAMS_FILE': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/OctoPlanner3D-ROS2/config/params.yaml',
         
         # RK3588ZG主机配置 - 地图文件
-        'NAV2_DEFAULT_MAP_FILE': "/home/ztl/slam_data/grid_map/map.yaml",
-        'POINT_CLOUD_MAP_PATH': '/home/ztl/slam_data/3d_map/3dmap.pcd',
+        'NAV2_DEFAULT_MAP_FILE': "${DOG_SLAM_DATA_HOME}/slam_data/grid_map/map.yaml",
+        'POINT_CLOUD_MAP_PATH': '${DOG_SLAM_DATA_HOME}/slam_data/3d_map/3dmap.pcd',
     },
     'DESKTOP-4LS1SSN': {
         # DESKTOP-4LS1SSN主机配置 - 全局配置
@@ -139,46 +154,46 @@ config_by_machine = {
         'ONLINE_LIDAR': False,
         
         # DESKTOP-4LS1SSN主机配置 - LIO-SAM
-        'LIO_SAM_BASE_CODE_PATH': '/home/ywj/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/LIO-SAM_MID360_ROS2_DOG/',
+        'LIO_SAM_BASE_CODE_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/LIO-SAM_MID360_ROS2_DOG/',
         'DEFAULT_BAG_PATH': '/mnt/d/projects/robot/livox_record_tilt_test2/',
-        'DEFAULT_RELIABILITY_OVERRIDE': '/home/ywj/dog_slam/LIO-SAM_MID360_ROS2_PKG/scripts/reliability_override.yaml',
+        'DEFAULT_RELIABILITY_OVERRIDE': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/scripts/reliability_override.yaml',
         'LIO_SAM_DEFAULT_LOAM_SAVE_DIR': '/mnt/d/projects/LOAM/',
         
         # DESKTOP-4LS1SSN主机配置 - Nav2
-        'NAV2_BASE_CODE_PATH': '/home/ywj/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/',
-        'NAV2_DEFAULT_MAP_FILE': "/home/ywj/slam_data/grid_map/map.yaml",
-        'NAV2_DEFAULT_WEB_SCRIPT_PATH': '/home/ywj/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/web/run_web.sh',
-        'NAV2_DEFAULT_BT_XML_PATH': '/home/ywj/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/navigate_to_pose_w_replanning_and_recovery.xml',
-        'NAV2_DEFAULT_BT_XML_3D_PATH': '/home/ywj/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/navigate_to_pose_w_replanning_and_recovery_3d.xml',
-        'NAV2_DEFAULT_PARAMS_FILE': '/home/ywj/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/nav2_params_sim.yaml',
-        'NAV2_DEFAULT_PARAMS_3D_FILE': '/home/ywj/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/nav2_params_3d.yaml',
+        'NAV2_BASE_CODE_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/',
+        'NAV2_DEFAULT_MAP_FILE': "${DOG_SLAM_DATA_HOME}/slam_data/grid_map/map.yaml",
+        'NAV2_DEFAULT_WEB_SCRIPT_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/web/run_web.sh',
+        'NAV2_DEFAULT_BT_XML_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/navigate_to_pose_w_replanning_and_recovery.xml',
+        'NAV2_DEFAULT_BT_XML_3D_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/navigate_to_pose_w_replanning_and_recovery_3d.xml',
+        'NAV2_DEFAULT_PARAMS_FILE': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/nav2_params_sim.yaml',
+        'NAV2_DEFAULT_PARAMS_3D_FILE': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/nav2_params_3d.yaml',
         
         # DESKTOP-4LS1SSN主机配置 - FAST-LIO
-        'FAST_LIO_BASE_CODE_PATH': '/home/ywj/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/FAST_LIO_ROS2_edit/',
+        'FAST_LIO_BASE_CODE_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/FAST_LIO_ROS2_edit/',
         'FAST_LIO_LIDAR_TYPE': 5,  # DESKTOP-4LS1SSN主机lidar_type为5
-        'FAST_LIO_MAP_FILE_PATH': '/home/ywj/pcd/test.pcd',  # 添加的地图文件路径
+        'FAST_LIO_MAP_FILE_PATH': '${DOG_SLAM_DATA_HOME}/pcd/test.pcd',  # 添加的地图文件路径
         
         # DESKTOP-4LS1SSN主机配置 - Livox MID360
-        'LIVOX_MID360_CONFIG': '/home/ywj/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/livox_ros_driver2/config/MID360_config_gazebo.json',
+        'LIVOX_MID360_CONFIG': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/livox_ros_driver2/config/MID360_config_gazebo.json',
         
         # DESKTOP-4LS1SSN主机配置 - Super-LIO
-        'SUPER_LIO_BASE_CODE_PATH': '/home/ywj/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/Super-LIO/',
+        'SUPER_LIO_BASE_CODE_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/Super-LIO/',
         'SUPER_LIO_SAVE_MAP': False,  # 离线开发可能需要保存地图
-        'SUPER_LIO_SAVE_MAP_DIR': '/home/ywj/slam_data/pcd',
+        'SUPER_LIO_SAVE_MAP_DIR': '${DOG_SLAM_DATA_HOME}/slam_data/pcd',
         'SUPER_LIO_LIDAR_X': -0.07,  # 雷达x轴偏移量
         'SUPER_LIO_LIDAR_Z': -0.1,  # 雷达z轴偏移量
         'SUPER_LIO_LIDAR_TILT_ANGLE': -0.0,  # 雷达倾斜角度
         
         #SC-PGO
-        'SC_PGO_SAVE_DIRECTORY': '/home/ywj/save_data/',
+        'SC_PGO_SAVE_DIRECTORY': '${DOG_SLAM_DATA_HOME}/save_data/',
         
         # DESKTOP-4LS1SSN主机配置 - OctoPlanner3D
-        'OCTOPLANNER_BASE_CODE_PATH': '/home/ywj/git/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/OctoPlanner3D-ROS2/',
-        'OCTOPLANNER_PARAMS_FILE': '/home/ywj/git/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/OctoPlanner3D-ROS2/config/params.yaml',
+        'OCTOPLANNER_BASE_CODE_PATH': '${DOG_SLAM_GIT_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/OctoPlanner3D-ROS2/',
+        'OCTOPLANNER_PARAMS_FILE': '${DOG_SLAM_GIT_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/OctoPlanner3D-ROS2/config/params.yaml',
         
         # DESKTOP-4LS1SSN主机配置 - 地图文件
-        'NAV2_DEFAULT_MAP_FILE': "/home/ywj/slam_data/grid_map/map.yaml",
-        'POINT_CLOUD_MAP_PATH': '/home/ywj/slam_data/3d_map/3dmap.pcd',
+        'NAV2_DEFAULT_MAP_FILE': "${DOG_SLAM_DATA_HOME}/slam_data/grid_map/map.yaml",
+        'POINT_CLOUD_MAP_PATH': '${DOG_SLAM_DATA_HOME}/slam_data/3d_map/3dmap.pcd',
     },
     'DESKTOP-ypat': {
         # DESKTOP-ypat主机配置 - 全局配置
@@ -187,47 +202,47 @@ config_by_machine = {
         'ONLINE_LIDAR': False,
         
         # DESKTOP-ypat主机配置 - LIO-SAM
-        'LIO_SAM_BASE_CODE_PATH': '/home/ywj/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/LIO-SAM_MID360_ROS2_DOG/',
+        'LIO_SAM_BASE_CODE_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/LIO-SAM_MID360_ROS2_DOG/',
         'DEFAULT_BAG_PATH': '/mnt/d/work/robot/livox_record_tilt_test2/',
-        'DEFAULT_RELIABILITY_OVERRIDE': '/home/ywj/dog_slam/LIO-SAM_MID360_ROS2_PKG/scripts/reliability_override.yaml',
+        'DEFAULT_RELIABILITY_OVERRIDE': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/scripts/reliability_override.yaml',
         'LIO_SAM_DEFAULT_LOAM_SAVE_DIR': '/mnt/d/work/LOAM/',
         
         # DESKTOP-ypat主机配置 - Nav2
-        'NAV2_BASE_CODE_PATH': '/home/ywj/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/',
-        'NAV2_DEFAULT_MAP_FILE': "/home/ywj/slam_data/grid_map/map.yaml",
-        'NAV2_DEFAULT_WEB_SCRIPT_PATH': '/home/ywj/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/web/run_web.sh',
-        'NAV2_DEFAULT_BT_XML_PATH': '/home/ywj/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/navigate_to_pose_w_replanning_and_recovery.xml',
-        'NAV2_DEFAULT_BT_XML_3D_PATH': '/home/ywj/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/navigate_to_pose_w_replanning_and_recovery_3d.xml',
-        'NAV2_DEFAULT_PARAMS_FILE': '/home/ywj/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/nav2_params_3d.yaml',
-        'NAV2_DEFAULT_PARAMS_3D_FILE': '/home/ywj/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/nav2_params_3d.yaml',
-        # 'NAV2_DEFAULT_PARAMS_FILE': '/home/ywj/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/nav2_params_zg_3d.yaml',
+        'NAV2_BASE_CODE_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/',
+        'NAV2_DEFAULT_MAP_FILE': "${DOG_SLAM_DATA_HOME}/slam_data/grid_map/map.yaml",
+        'NAV2_DEFAULT_WEB_SCRIPT_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/web/run_web.sh',
+        'NAV2_DEFAULT_BT_XML_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/navigate_to_pose_w_replanning_and_recovery.xml',
+        'NAV2_DEFAULT_BT_XML_3D_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/navigate_to_pose_w_replanning_and_recovery_3d.xml',
+        'NAV2_DEFAULT_PARAMS_FILE': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/nav2_params_3d.yaml',
+        'NAV2_DEFAULT_PARAMS_3D_FILE': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/nav2_params_3d.yaml',
+        # 'NAV2_DEFAULT_PARAMS_FILE': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/nav2_params_zg_3d.yaml',
         
         # DESKTOP-ypat主机配置 - FAST-LIO
-        'FAST_LIO_BASE_CODE_PATH': '/home/ywj/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/FAST_LIO_ROS2_edit/',
+        'FAST_LIO_BASE_CODE_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/FAST_LIO_ROS2_edit/',
         'FAST_LIO_LIDAR_TYPE': 5,  # 其他主机lidar_type为5
-        'FAST_LIO_MAP_FILE_PATH': '/home/ywj/pcd/test.pcd',  # 添加的地图文件路径
+        'FAST_LIO_MAP_FILE_PATH': '${DOG_SLAM_DATA_HOME}/pcd/test.pcd',  # 添加的地图文件路径
         
         # DESKTOP-ypat主机配置 - Livox MID360
-        'LIVOX_MID360_CONFIG': '/home/ywj/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/livox_ros_driver2/config/MID360_config_gazebo.json',
+        'LIVOX_MID360_CONFIG': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/livox_ros_driver2/config/MID360_config_gazebo.json',
         
         # DESKTOP-ypat主机配置 - Super-LIO
-        'SUPER_LIO_BASE_CODE_PATH': '/home/ywj/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/Super-LIO/',
+        'SUPER_LIO_BASE_CODE_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/Super-LIO/',
         'SUPER_LIO_SAVE_MAP': True,  # 离线开发可能需要保存地图
-        'SUPER_LIO_SAVE_MAP_DIR': '/home/ywj/slam_data/pcd',
+        'SUPER_LIO_SAVE_MAP_DIR': '${DOG_SLAM_DATA_HOME}/slam_data/pcd',
         'SUPER_LIO_LIDAR_X': -0.15,  # 雷达x轴偏移量
         'SUPER_LIO_LIDAR_Z': -0.1,  # 雷达z轴偏移量
         'SUPER_LIO_LIDAR_TILT_ANGLE': -30.0,  # 雷达倾斜角度
         
         #SC-PGO
-        'SC_PGO_SAVE_DIRECTORY': '/home/ywj/save_data/',
+        'SC_PGO_SAVE_DIRECTORY': '${DOG_SLAM_DATA_HOME}/save_data/',
         
         # DESKTOP-ypat主机配置 - OctoPlanner3D
-        'OCTOPLANNER_BASE_CODE_PATH': '/home/ywj/git/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/OctoPlanner3D-ROS2/',
-        'OCTOPLANNER_PARAMS_FILE': '/home/ywj/git/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/OctoPlanner3D-ROS2/config/params.yaml',
+        'OCTOPLANNER_BASE_CODE_PATH': '${DOG_SLAM_GIT_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/OctoPlanner3D-ROS2/',
+        'OCTOPLANNER_PARAMS_FILE': '${DOG_SLAM_GIT_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/OctoPlanner3D-ROS2/config/params.yaml',
         
         # DESKTOP-ypat主机配置 - 地图文件
-        'NAV2_DEFAULT_MAP_FILE': "/home/ywj/slam_data/grid_map/map.yaml",
-        'POINT_CLOUD_MAP_PATH': '/home/ywj/slam_data/3d_map/1f_down10.pcd',
+        'NAV2_DEFAULT_MAP_FILE': "${DOG_SLAM_DATA_HOME}/slam_data/grid_map/map.yaml",
+        'POINT_CLOUD_MAP_PATH': '${DOG_SLAM_DATA_HOME}/slam_data/3d_map/1f_down10.pcd',
     },
     'ywj-B250-D3A': {
         # ywj-B250-D3A主机配置 - 全局配置
@@ -236,48 +251,48 @@ config_by_machine = {
         'ONLINE_LIDAR': False,
 
         # ywj-B250-D3A主机配置 - LIO-SAM
-        'LIO_SAM_BASE_CODE_PATH': '/home/ywj/git/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/LIO-SAM_MID360_ROS2_DOG/',
-        'DEFAULT_BAG_PATH': '/home/ywj/git/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/LIO-SAM_MID360_ROS2_DOG/',
-        'DEFAULT_RELIABILITY_OVERRIDE': '/home/ywj/git/dog_slam/LIO-SAM_MID360_ROS2_PKG/scripts/reliability_override.yaml',
-        'LIO_SAM_DEFAULT_LOAM_SAVE_DIR': '/home/ywj/git/dog_slam/LIO-SAM_MID360_ROS2_PKG/LOAM/',
+        'LIO_SAM_BASE_CODE_PATH': '${DOG_SLAM_GIT_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/LIO-SAM_MID360_ROS2_DOG/',
+        'DEFAULT_BAG_PATH': '${DOG_SLAM_GIT_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/LIO-SAM_MID360_ROS2_DOG/',
+        'DEFAULT_RELIABILITY_OVERRIDE': '${DOG_SLAM_GIT_HOME}/LIO-SAM_MID360_ROS2_PKG/scripts/reliability_override.yaml',
+        'LIO_SAM_DEFAULT_LOAM_SAVE_DIR': '${DOG_SLAM_GIT_HOME}/LIO-SAM_MID360_ROS2_PKG/LOAM/',
         
         # ywj-B250-D3A主机配置 - Nav2
-        'NAV2_BASE_CODE_PATH': '/home/ywj/git/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/',
-        'NAV2_DEFAULT_MAP_FILE': "/home/ywj/slam_data/grid_map/map.yaml",
-        'NAV2_DEFAULT_WEB_SCRIPT_PATH': '/home/ywj/git/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/web/run_web.sh',
-        'NAV2_DEFAULT_BT_XML_PATH': '/home/ywj/git/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/navigate_to_pose_w_replanning_and_recovery.xml',
-        'NAV2_DEFAULT_BT_XML_3D_PATH': '/home/ywj/git/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/navigate_to_pose_w_replanning_and_recovery_3d.xml',
-        'NAV2_DEFAULT_PARAMS_FILE': '/home/ywj/git/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/nav2_params.yaml',
-        'NAV2_DEFAULT_PARAMS_3D_FILE': '/home/ywj/git/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/nav2_params_3d.yaml',
+        'NAV2_BASE_CODE_PATH': '${DOG_SLAM_GIT_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/',
+        'NAV2_DEFAULT_MAP_FILE': "${DOG_SLAM_DATA_HOME}/slam_data/grid_map/map.yaml",
+        'NAV2_DEFAULT_WEB_SCRIPT_PATH': '${DOG_SLAM_GIT_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/web/run_web.sh',
+        'NAV2_DEFAULT_BT_XML_PATH': '${DOG_SLAM_GIT_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/navigate_to_pose_w_replanning_and_recovery.xml',
+        'NAV2_DEFAULT_BT_XML_3D_PATH': '${DOG_SLAM_GIT_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/navigate_to_pose_w_replanning_and_recovery_3d.xml',
+        'NAV2_DEFAULT_PARAMS_FILE': '${DOG_SLAM_GIT_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/nav2_params.yaml',
+        'NAV2_DEFAULT_PARAMS_3D_FILE': '${DOG_SLAM_GIT_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/nav2_params_3d.yaml',
         
         # ywj-B250-D3A主机配置 - FAST-LIO
-        'FAST_LIO_BASE_CODE_PATH': '/home/ywj/git/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/FAST_LIO_ROS2_edit/',
+        'FAST_LIO_BASE_CODE_PATH': '${DOG_SLAM_GIT_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/FAST_LIO_ROS2_edit/',
         'FAST_LIO_LIDAR_TYPE': 1,  # 其他主机lidar_type为1
-        'FAST_LIO_MAP_FILE_PATH': '/home/ywj/slam_data/pcd/test.pcd',  # 添加的地图文件路径
-        'DEFAULT_RELIABILITY_OVERRIDE': '/home/ywj/git/dog_slam/LIO-SAM_MID360_ROS2_PKG/scripts/reliability_override.yaml',
+        'FAST_LIO_MAP_FILE_PATH': '${DOG_SLAM_DATA_HOME}/slam_data/pcd/test.pcd',  # 添加的地图文件路径
+        'DEFAULT_RELIABILITY_OVERRIDE': '${DOG_SLAM_GIT_HOME}/LIO-SAM_MID360_ROS2_PKG/scripts/reliability_override.yaml',
         'DEFAULT_USE_SIM_TIME': True,
         
         # ywj-B250-D3A主机配置 - Livox MID360
-        'LIVOX_MID360_CONFIG': '/home/ywj/git/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/livox_ros_driver2/config/MID360_config_gazebo.json',
+        'LIVOX_MID360_CONFIG': '${DOG_SLAM_GIT_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/livox_ros_driver2/config/MID360_config_gazebo.json',
         
         # ywj-B250-D3A主机配置 - Super-LIO
-        'SUPER_LIO_BASE_CODE_PATH': '/home/ywj/git/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/Super-LIO/',
+        'SUPER_LIO_BASE_CODE_PATH': '${DOG_SLAM_GIT_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/Super-LIO/',
         'SUPER_LIO_SAVE_MAP': True,  # 台式机离线开发，不保存地图
-        'SUPER_LIO_SAVE_MAP_DIR': '/home/ywj/slam_data/pcd',
+        'SUPER_LIO_SAVE_MAP_DIR': '${DOG_SLAM_DATA_HOME}/slam_data/pcd',
         'SUPER_LIO_LIDAR_X': -0.15,  # 雷达x轴偏移量
         'SUPER_LIO_LIDAR_Z': -0.1,  # 雷达z轴偏移量
         'SUPER_LIO_LIDAR_TILT_ANGLE': -30.0,  # 雷达倾斜角度
         
         #SC-PGO
-        'SC_PGO_SAVE_DIRECTORY': '/home/ywj/save_data/',
+        'SC_PGO_SAVE_DIRECTORY': '${DOG_SLAM_DATA_HOME}/save_data/',
         
         # ywj-B250-D3A主机配置 - OctoPlanner3D
-        'OCTOPLANNER_BASE_CODE_PATH': '/home/ywj/git/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/OctoPlanner3D-ROS2/',
-        'OCTOPLANNER_PARAMS_FILE': '/home/ywj/git/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/OctoPlanner3D-ROS2/config/params.yaml',
+        'OCTOPLANNER_BASE_CODE_PATH': '${DOG_SLAM_GIT_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/OctoPlanner3D-ROS2/',
+        'OCTOPLANNER_PARAMS_FILE': '${DOG_SLAM_GIT_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/OctoPlanner3D-ROS2/config/params.yaml',
         
         # ywj-B250-D3A主机配置 - 地图文件
-        'NAV2_DEFAULT_MAP_FILE': "/home/ywj/slam_data/grid_map/map.yaml",
-        'POINT_CLOUD_MAP_PATH': '/home/ywj/slam_data/3d_map/1f_down10.pcd',
+        'NAV2_DEFAULT_MAP_FILE': "${DOG_SLAM_DATA_HOME}/slam_data/grid_map/map.yaml",
+        'POINT_CLOUD_MAP_PATH': '${DOG_SLAM_DATA_HOME}/slam_data/3d_map/1f_down10.pcd',
     },
     'orin-nx': {
         # orin-nx主机配置 - 全局配置
@@ -286,46 +301,46 @@ config_by_machine = {
         'ONLINE_LIDAR': True,
         
         # orin-nx主机配置 - LIO-SAM
-        'LIO_SAM_BASE_CODE_PATH': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/LIO-SAM_MID360_ROS2_DOG/',
-        'DEFAULT_BAG_PATH': '/home/ztl/slam_data/livox_record_tilt_test_crop/',
-        'DEFAULT_RELIABILITY_OVERRIDE': '/home/ztl/slam_data/reliability_override.yaml',
-        'LIO_SAM_DEFAULT_LOAM_SAVE_DIR': '/home/ztl/slam_data/loam/',
+        'LIO_SAM_BASE_CODE_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/LIO-SAM_MID360_ROS2_DOG/',
+        'DEFAULT_BAG_PATH': '${DOG_SLAM_DATA_HOME}/slam_data/livox_record_tilt_test_crop/',
+        'DEFAULT_RELIABILITY_OVERRIDE': '${DOG_SLAM_DATA_HOME}/slam_data/reliability_override.yaml',
+        'LIO_SAM_DEFAULT_LOAM_SAVE_DIR': '${DOG_SLAM_DATA_HOME}/slam_data/loam/',
         
         # orin-nx主机配置 - Nav2
-        'NAV2_BASE_CODE_PATH': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/',
-        'NAV2_DEFAULT_MAP_FILE': "/home/ztl/slam_data/grid_map/map.yaml",
-        'NAV2_DEFAULT_WEB_SCRIPT_PATH': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/web/run_web.sh',
-        'NAV2_DEFAULT_BT_XML_PATH': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/navigate_to_pose_w_replanning_and_recovery.xml',
-        'NAV2_DEFAULT_BT_XML_3D_PATH': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/navigate_to_pose_w_replanning_and_recovery_3d.xml',
-        'NAV2_DEFAULT_PARAMS_FILE': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/nav2_params_zg.yaml',
-        'NAV2_DEFAULT_PARAMS_3D_FILE': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/nav2_params_zg_3d.yaml',
+        'NAV2_BASE_CODE_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/',
+        'NAV2_DEFAULT_MAP_FILE': "${DOG_SLAM_DATA_HOME}/slam_data/grid_map/map.yaml",
+        'NAV2_DEFAULT_WEB_SCRIPT_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/web/run_web.sh',
+        'NAV2_DEFAULT_BT_XML_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/navigate_to_pose_w_replanning_and_recovery.xml',
+        'NAV2_DEFAULT_BT_XML_3D_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/navigate_to_pose_w_replanning_and_recovery_3d.xml',
+        'NAV2_DEFAULT_PARAMS_FILE': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/nav2_params_zg.yaml',
+        'NAV2_DEFAULT_PARAMS_3D_FILE': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/nav2_params_zg_3d.yaml',
         
         # orin-nx主机配置 - FAST-LIO
-        'FAST_LIO_BASE_CODE_PATH': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/FAST_LIO_ROS2_edit/',
+        'FAST_LIO_BASE_CODE_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/FAST_LIO_ROS2_edit/',
         'FAST_LIO_LIDAR_TYPE': 1,  # 其他主机lidar_type为1
-        'FAST_LIO_MAP_FILE_PATH': '/home/ztl/slam_data/pcd/test.pcd',  # 添加的地图文件路径
+        'FAST_LIO_MAP_FILE_PATH': '${DOG_SLAM_DATA_HOME}/slam_data/pcd/test.pcd',  # 添加的地图文件路径
         
         # orin-nx主机配置 - Livox MID360
-        'LIVOX_MID360_CONFIG': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/livox_ros_driver2/config/MID360_config.json',
+        'LIVOX_MID360_CONFIG': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/livox_ros_driver2/config/MID360_config.json',
         
         # orin-nx主机配置 - Super-LIO
-        'SUPER_LIO_BASE_CODE_PATH': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/Super-LIO/',
+        'SUPER_LIO_BASE_CODE_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/Super-LIO/',
         'SUPER_LIO_SAVE_MAP': True,  # 在线机器人需要保存地图
-        'SUPER_LIO_SAVE_MAP_DIR': '/home/ztl/slam_data/pcd',
+        'SUPER_LIO_SAVE_MAP_DIR': '${DOG_SLAM_DATA_HOME}/slam_data/pcd',
         'SUPER_LIO_LIDAR_X': -0.3,  # 雷达x轴偏移量
         'SUPER_LIO_LIDAR_Z': -0.2,  # 雷达z轴偏移量
         'SUPER_LIO_LIDAR_TILT_ANGLE': -7.0,  # 雷达倾斜角度
 
         #SC-PGO
-        'SC_PGO_SAVE_DIRECTORY': '/home/ztl/save_data/',
+        'SC_PGO_SAVE_DIRECTORY': '${DOG_SLAM_DATA_HOME}/save_data/',
         
         # orin-nx主机配置 - OctoPlanner3D
-        'OCTOPLANNER_BASE_CODE_PATH': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/OctoPlanner3D-ROS2/',
-        'OCTOPLANNER_PARAMS_FILE': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/OctoPlanner3D-ROS2/config/params.yaml',
+        'OCTOPLANNER_BASE_CODE_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/OctoPlanner3D-ROS2/',
+        'OCTOPLANNER_PARAMS_FILE': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/OctoPlanner3D-ROS2/config/params.yaml',
         
         # orin-nx主机配置 - 地图文件
-        'NAV2_DEFAULT_MAP_FILE': "/home/ztl/slam_data/grid_map/map.yaml",
-        'POINT_CLOUD_MAP_PATH': '/home/ztl/slam_data/3d_map/3dmap.pcd',
+        'NAV2_DEFAULT_MAP_FILE': "${DOG_SLAM_DATA_HOME}/slam_data/grid_map/map.yaml",
+        'POINT_CLOUD_MAP_PATH': '${DOG_SLAM_DATA_HOME}/slam_data/3d_map/3dmap.pcd',
     }
 }
 
@@ -337,52 +352,65 @@ default_config = {
 
     # LIO-SAM 默认配置
     'ONLINE_LIDAR': False,
-    'LIO_SAM_BASE_CODE_PATH': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/LIO-SAM_MID360_ROS2_DOG/',
-    'DEFAULT_BAG_PATH': '/home/ztl/slam_data/livox_record_new/',
-    'DEFAULT_RELIABILITY_OVERRIDE': '/home/ztl/slam_data/reliability_override.yaml',
-    'LIO_SAM_DEFAULT_LOAM_SAVE_DIR': '/home/ztl/slam_data/loam/',
+    'LIO_SAM_BASE_CODE_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/LIO-SAM_MID360_ROS2_DOG/',
+    'DEFAULT_BAG_PATH': '${DOG_SLAM_DATA_HOME}/slam_data/livox_record_new/',
+    'DEFAULT_RELIABILITY_OVERRIDE': '${DOG_SLAM_DATA_HOME}/slam_data/reliability_override.yaml',
+    'LIO_SAM_DEFAULT_LOAM_SAVE_DIR': '${DOG_SLAM_DATA_HOME}/slam_data/loam/',
     
     # Nav2 默认配置
-    'NAV2_BASE_CODE_PATH': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/',
-    'NAV2_DEFAULT_MAP_FILE': "/home/ztl/slam_data/grid_map/map.yaml",
-    'NAV2_DEFAULT_WEB_SCRIPT_PATH': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/web/run_web.sh',
+    'NAV2_BASE_CODE_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/',
+    'NAV2_DEFAULT_MAP_FILE': "${DOG_SLAM_DATA_HOME}/slam_data/grid_map/map.yaml",
+    'NAV2_DEFAULT_WEB_SCRIPT_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/web/run_web.sh',
     'NAV2_DEFAULT_BT_XML_PATH': '/opt/ros/humble/share/nav2_bt_navigator/behavior_trees/navigate_to_pose_w_replanning_and_recovery.xml',
-    'NAV2_DEFAULT_BT_XML_3D_PATH': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/navigate_to_pose_w_replanning_and_recovery_3d.xml',
-    'NAV2_DEFAULT_PARAMS_FILE': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/nav2_params.yaml',
-    'NAV2_DEFAULT_PARAMS_3D_FILE': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/nav2_params_3d.yaml',
+    'NAV2_DEFAULT_BT_XML_3D_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/navigate_to_pose_w_replanning_and_recovery_3d.xml',
+    'NAV2_DEFAULT_PARAMS_FILE': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/nav2_params.yaml',
+    'NAV2_DEFAULT_PARAMS_3D_FILE': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/nav2_params_3d.yaml',
     
     # FAST-LIO 默认配置
-    'FAST_LIO_BASE_CODE_PATH': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/FAST_LIO_ROS2_edit/',
+    'FAST_LIO_BASE_CODE_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/FAST_LIO_ROS2_edit/',
     'FAST_LIO_LIDAR_TYPE': 1,  # 默认lidar_type为1
-    'FAST_LIO_MAP_FILE_PATH': '/home/ztl/slam_data/pcd/test.pcd',  # 默认地图文件路径
-    'DEFAULT_RELIABILITY_OVERRIDE': '/home/ztl/slam_data/reliability_override.yaml',
+    'FAST_LIO_MAP_FILE_PATH': '${DOG_SLAM_DATA_HOME}/slam_data/pcd/test.pcd',  # 默认地图文件路径
+    'DEFAULT_RELIABILITY_OVERRIDE': '${DOG_SLAM_DATA_HOME}/slam_data/reliability_override.yaml',
     'DEFAULT_USE_SIM_TIME': True,
     
     # Livox MID360 默认配置
-    'LIVOX_MID360_CONFIG': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/livox_ros_driver2/config/MID360_config.json',
+    'LIVOX_MID360_CONFIG': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/livox_ros_driver2/config/MID360_config.json',
     
     # Super-LIO 默认配置
-    'SUPER_LIO_BASE_CODE_PATH': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/Super-LIO/',
+    'SUPER_LIO_BASE_CODE_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/Super-LIO/',
     'SUPER_LIO_SAVE_MAP': True,  # 默认保存地图
-    'SUPER_LIO_SAVE_MAP_DIR': '/home/ztl/slam_data/pcd',
+    'SUPER_LIO_SAVE_MAP_DIR': '${DOG_SLAM_DATA_HOME}/slam_data/pcd',
     'SUPER_LIO_LIDAR_X': -0.07,  # 雷达x轴偏移量
     'SUPER_LIO_LIDAR_Z': -0.1,  # 雷达z轴偏移量
     'SUPER_LIO_LIDAR_TILT_ANGLE': -0.0,  # 雷达倾斜角度
     
     #SC-PGO
-    'SC_PGO_SAVE_DIRECTORY': '/home/ztl/save_data/',
+    'SC_PGO_SAVE_DIRECTORY': '${DOG_SLAM_DATA_HOME}/save_data/',
     
     # OctoPlanner3D 默认配置
-    'OCTOPLANNER_BASE_CODE_PATH': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/OctoPlanner3D-ROS2/',
-    'OCTOPLANNER_PARAMS_FILE': '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/OctoPlanner3D-ROS2/config/params.yaml',
+    'OCTOPLANNER_BASE_CODE_PATH': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/OctoPlanner3D-ROS2/',
+    'OCTOPLANNER_PARAMS_FILE': '${DOG_SLAM_HOME}/LIO-SAM_MID360_ROS2_PKG/ros2/src/OctoPlanner3D-ROS2/config/params.yaml',
     
     # 地图文件默认配置
-    'NAV2_DEFAULT_MAP_FILE': "/home/ztl/slam_data/grid_map/map.yaml",
-    'POINT_CLOUD_MAP_PATH': '/home/ztl/slam_data/3d_map/3dmap.pcd',
+    'NAV2_DEFAULT_MAP_FILE': "${DOG_SLAM_DATA_HOME}/slam_data/grid_map/map.yaml",
+    'POINT_CLOUD_MAP_PATH': '${DOG_SLAM_DATA_HOME}/slam_data/3d_map/3dmap.pcd',
 }
 
 # 根据当前主机名选择配置
 selected_config = config_by_machine.get(current_machine, default_config)
+
+
+def _expand_profile_value(value):
+    """展开 profile 中的路径环境变量和 ~，不改变非字符串配置。"""
+    if not isinstance(value, str):
+        return value
+    return os.path.expanduser(os.path.expandvars(value))
+
+
+selected_config = {
+    key: _expand_profile_value(value)
+    for key, value in selected_config.items()
+}
 
 # ========== 导出LIO-SAM配置参数 ==========
 DEFAULT_NAMESPACE = selected_config['DEFAULT_NAMESPACE']
@@ -467,9 +495,16 @@ def update_nav2_params():
         # 根据文件名选择使用2D还是3D的行为树
         is_3d = '3d' in os.path.basename(nav2_params_path).lower()
         bt_xml_path = NAV2_DEFAULT_BT_XML_3D_PATH if is_3d else NAV2_DEFAULT_BT_XML_PATH
+        through_poses_bt_xml_path = os.path.join(
+            os.path.dirname(bt_xml_path),
+            'navigate_through_poses_w_replanning_and_recovery_3d.xml')
         try:
             with open(nav2_params_path, 'r') as file:
                 lines = file.readlines()
+            has_through_poses_bt = any(
+                line.lstrip().startswith('default_nav_through_poses_bt_xml:') and
+                '""' not in line.split(':', 1)[1]
+                for line in lines)
             with open(nav2_params_path, 'w') as file:
                 for line in lines:
                     if '      use_sim_time' in line:
@@ -484,6 +519,11 @@ def update_nav2_params():
                         file.write(f'    yaml_filename: {NAV2_DEFAULT_MAP_FILE}\n')
                     elif 'default_nav_to_pose_bt_xml:' in line:
                         file.write(f'    default_nav_to_pose_bt_xml: "{bt_xml_path}"\n')
+                    elif ('default_nav_through_poses_bt_xml:' in line and is_3d and
+                          not has_through_poses_bt):
+                        file.write(
+                            '    default_nav_through_poses_bt_xml: '
+                            f'"{through_poses_bt_xml_path}"\n')
                     else:
                         file.write(line)
             print(f"Nav2参数文件已更新: {nav2_params_path}")

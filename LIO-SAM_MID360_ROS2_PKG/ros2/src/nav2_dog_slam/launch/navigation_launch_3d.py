@@ -27,7 +27,7 @@ from nav2_common.launch import RewrittenYaml
 
 
 def generate_launch_description():
-    bringup_dir = get_package_share_directory('nav2_bringup')
+    bringup_dir = get_package_share_directory('nav2_dog_slam')
 
     namespace = LaunchConfiguration('namespace')
     use_sim_time = LaunchConfiguration('use_sim_time')
@@ -44,6 +44,8 @@ def generate_launch_description():
     base_frame = LaunchConfiguration('base_frame')
     scan_topic = LaunchConfiguration('scan_topic')
     pointcloud_topic = LaunchConfiguration('pointcloud_topic')
+    odom_topic = LaunchConfiguration('odom_topic')
+    nav_through_poses_bt_xml = LaunchConfiguration('nav_through_poses_bt_xml')
 
     map_topic = PythonExpression(["'/", map_frame,"'"])
 
@@ -54,9 +56,7 @@ def generate_launch_description():
                        'velocity_smoother']
 
     remappings = [('/tf', '/tf'),
-                  ('/tf_static', '/tf_static'),
-                  ('initialpose', '/initialpose'),
-                  ('goal_pose', '/goal_pose')]
+                  ('/tf_static', '/tf_static')]
 
     param_substitutions_local = {
         'use_sim_time': use_sim_time,
@@ -69,8 +69,8 @@ def generate_launch_description():
         'map_frame': map_frame,
         'odom_frame': odom_frame,
         'base_frame': base_frame,
-        # 'topic': scan_topic,
-        # 'topic': pointcloud_topic,
+        'odom_topic': odom_topic,
+        'pointcloud_topic': pointcloud_topic,
         'map_topic': map_topic
     }
 
@@ -85,8 +85,9 @@ def generate_launch_description():
         'map_frame': map_frame,
         'odom_frame': odom_frame,
         'base_frame': base_frame,
-        # 'topic': scan_topic,
-        # 'topic': pointcloud_topic,
+        'odom_topic': odom_topic,
+        'pointcloud_topic': pointcloud_topic,
+        'default_nav_through_poses_bt_xml': nav_through_poses_bt_xml,
         'map_topic': map_topic
     }
 
@@ -122,7 +123,7 @@ def generate_launch_description():
 
     declare_params_file_cmd = DeclareLaunchArgument(
         'params_file',
-        default_value=os.path.join(bringup_dir, 'params', 'nav2_params.yaml'),
+        default_value=os.path.join(bringup_dir, 'config', 'nav2_params_3d.yaml'),
         description='Full path to the ROS2 parameters file to use for all launched nodes')
 
     declare_autostart_cmd = DeclareLaunchArgument(
@@ -162,8 +163,19 @@ def generate_launch_description():
         description='Scan topic name')
 
     declare_pointcloud_topic_cmd = DeclareLaunchArgument(
-        'pointcloud_topic', default_value='/pointcloud',
+        'pointcloud_topic', default_value='pointcloud',
         description='Pointcloud topic name')
+
+    declare_odom_topic_cmd = DeclareLaunchArgument(
+        'odom_topic', default_value='lio/robo/odom',
+        description='Odometry topic used by the controller')
+
+    declare_nav_through_poses_bt_xml_cmd = DeclareLaunchArgument(
+        'nav_through_poses_bt_xml',
+        default_value=os.path.join(
+            bringup_dir, 'config',
+            'navigate_through_poses_w_replanning_and_recovery_3d.xml'),
+        description='Behavior tree XML for NavigateThroughPoses')
 
     load_nodes = GroupAction(
         condition=IfCondition(PythonExpression(['not ', use_composition])),
@@ -177,7 +189,7 @@ def generate_launch_description():
                 parameters=[configured_params_local],
                 arguments=['--ros-args', '--log-level', log_level],
                 prefix=['taskset -c 5,6'],
-                remappings=remappings + [('cmd_vel', '/cmd_vel_nav')]),
+                remappings=remappings + [('cmd_vel', 'cmd_vel_nav')]),
             # Planner: octo_planner_rviz_node 提供 compute_path_to_pose action，
             # bt_navigator 直连，不需要 planner_server 节点。
             Node(
@@ -190,7 +202,7 @@ def generate_launch_description():
                 parameters=[configured_params_local],
                 arguments=['--ros-args', '--log-level', log_level],
                 prefix=['taskset -c 1,2,3'],
-                remappings=remappings + [('cmd_vel', '/cmd_vel')]),
+                remappings=remappings + [('cmd_vel', 'cmd_vel')]),
             Node(
                 package='nav2_bt_navigator',
                 executable='bt_navigator',
@@ -201,7 +213,7 @@ def generate_launch_description():
                 parameters=[configured_params_global],
                 arguments=['--ros-args', '--log-level', log_level],
                 prefix=['taskset -c 1,2,3'],
-                remappings=remappings + [('cmd_vel', '/cmd_vel')]),
+                remappings=remappings),
             # 3D导航：不启动waypoint_follower（未使用）
             Node(
                 package='nav2_velocity_smoother',
@@ -214,7 +226,7 @@ def generate_launch_description():
                 arguments=['--ros-args', '--log-level', log_level],
                 prefix=['taskset -c 1,2,3'],
                 remappings=remappings +
-                        [('cmd_vel', '/cmd_vel_nav'), ('cmd_vel_smoothed', '/cmd_vel')]),
+                        [('cmd_vel', 'cmd_vel_nav'), ('cmd_vel_smoothed', 'cmd_vel')]),
             Node(
                 package='nav2_lifecycle_manager',
                 executable='lifecycle_manager',
@@ -289,6 +301,8 @@ def generate_launch_description():
     ld.add_action(declare_base_frame_cmd)
     ld.add_action(declare_scan_topic_cmd)
     ld.add_action(declare_pointcloud_topic_cmd)
+    ld.add_action(declare_odom_topic_cmd)
+    ld.add_action(declare_nav_through_poses_bt_xml_cmd)
     # Add the actions to launch all of the navigation nodes
     ld.add_action(load_nodes)
     ld.add_action(load_composable_nodes)

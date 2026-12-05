@@ -1,0 +1,39 @@
+<!--
+  3D NavigateThroughPoses behavior tree for OctoPlanner.
+
+  - RemovePassedGoals keeps the remaining route from returning to passed waypoints.
+  - ComputePathThroughPoses is served by octo_planner_rviz_node and plans all segments.
+  - No global costmap clearing or Spin: this 3D setup has no global costmap and
+    spinning the quadruped has not been validated.
+-->
+<root main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <RecoveryNode number_of_retries="3" name="NavigateThroughPosesRecovery">
+      <PipelineSequence name="NavigateThroughPosesWithReplanning">
+        <RateController hz="0.1">
+          <RecoveryNode number_of_retries="1" name="ComputePathThroughPoses">
+            <ReactiveSequence>
+              <RemovePassedGoals input_goals="{goals}" output_goals="{goals}" radius="0.7"/>
+              <ComputePathThroughPoses goals="{goals}" path="{path}" planner_id="GridBased"/>
+            </ReactiveSequence>
+            <AlwaysSuccess name="NoGlobalCostmapToClear"/>
+          </RecoveryNode>
+        </RateController>
+        <RecoveryNode number_of_retries="5" name="FollowPath">
+          <FollowPath path="{path}" controller_id="FollowPath"/>
+          <ClearEntireCostmap name="ClearLocalCostmap-Context" service_name="local_costmap/clear_entirely_local_costmap"/>
+        </RecoveryNode>
+      </PipelineSequence>
+      <ReactiveFallback name="RecoveryFallback">
+        <GoalUpdated/>
+        <RoundRobin name="RecoveryActions">
+          <Sequence name="ClearAndWait">
+            <ClearEntireCostmap name="ClearLocalCostmap-Subtree" service_name="local_costmap/clear_entirely_local_costmap"/>
+            <Wait wait_duration="2"/>
+          </Sequence>
+          <BackUp backup_dist="0.30" backup_speed="0.15"/>
+        </RoundRobin>
+      </ReactiveFallback>
+    </RecoveryNode>
+  </BehaviorTree>
+</root>

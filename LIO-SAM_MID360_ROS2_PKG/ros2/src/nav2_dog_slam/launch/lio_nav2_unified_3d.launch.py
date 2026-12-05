@@ -41,34 +41,38 @@ try:
     )
 except Exception as e:
     print(f"导入global_config失败: {e}")
-    # 如果导入失败，使用默认值
+    # 如果导入失败，使用环境变量推导的默认值，避免绑定某台机器的 /home/<user>。
+    dog_home = os.path.expanduser(os.environ.get('DOG_SLAM_HOME', '~/dog_slam'))
+    dog_data = os.path.expanduser(os.environ.get('DOG_SLAM_DATA_HOME', '~'))
+    dog_pkg = os.path.join(dog_home, 'LIO-SAM_MID360_ROS2_PKG')
+    dog_src = os.path.join(dog_pkg, 'ros2', 'src')
     MANUAL_BUILD_MAP = False
     BUILD_TOOL = 'octomap_server'
     AUTO_BUILD_MAP = False
     RECORD_ONLY = False
     NAVIGATION_MODE = 'standalone'
     ONLINE_LIDAR = False
-    BASE_CODE_PATH = '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/LIO-SAM_MID360_ROS2_DOG/'
+    BASE_CODE_PATH = os.path.join(dog_src, 'LIO-SAM_MID360_ROS2_DOG')
     DEFAULT_USE_SIM_TIME = True
     DEFAULT_USE_SIM_TIME_STRING = 'true'
-    DEFAULT_BAG_PATH = '/home/ztl/slam_data/livox_record_new/'
-    DEFAULT_RELIABILITY_OVERRIDE = '/home/ztl/slam_data/reliability_override.yaml'
-    DEFAULT_LOAM_SAVE_DIR = '/home/ztl/slam_data/loam/'
-    NAV2_BASE_CODE_PATH = '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/'
-    NAV2_DEFAULT_MAP_FILE = '/home/ztl/slam_data/grid_map/map.yaml'
-    NAV2_DEFAULT_WEB_SCRIPT_PATH = '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/web/run_web.sh'
+    DEFAULT_BAG_PATH = os.path.join(dog_data, 'slam_data', 'livox_record_new')
+    DEFAULT_RELIABILITY_OVERRIDE = os.path.join(dog_data, 'slam_data', 'reliability_override.yaml')
+    DEFAULT_LOAM_SAVE_DIR = os.path.join(dog_data, 'slam_data', 'loam')
+    NAV2_BASE_CODE_PATH = os.path.join(dog_src, 'nav2_dog_slam')
+    NAV2_DEFAULT_MAP_FILE = os.path.join(dog_data, 'slam_data', 'grid_map', 'map.yaml')
+    NAV2_DEFAULT_WEB_SCRIPT_PATH = os.path.join(NAV2_BASE_CODE_PATH, 'web', 'run_web.sh')
     NAV2_DEFAULT_BT_XML_PATH = '/opt/ros/humble/share/nav2_bt_navigator/behavior_trees/navigate_to_pose_w_replanning_and_recovery.xml'
-    NAV2_DEFAULT_PARAMS_FILE = '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/nav2_params.yaml'
-    NAV2_DEFAULT_PARAMS_3D_FILE = '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/nav2_params_3d.yaml'
+    NAV2_DEFAULT_PARAMS_FILE = os.path.join(NAV2_BASE_CODE_PATH, 'config', 'nav2_params.yaml')
+    NAV2_DEFAULT_PARAMS_3D_FILE = os.path.join(NAV2_BASE_CODE_PATH, 'config', 'nav2_params_3d.yaml')
     MAP_FRAME = 'map'
     ODOM_FRAME = 'odom'
     BASE_LINK_FRAME = 'base_link' 
     LIVOX_FRAME = 'livox_frame'
     SLAM_ALGORITHM = 'super_lio'  # 默认算法
-    SC_PGO_SAVE_DIRECTORY = '/home/ztl/save_data/'
+    SC_PGO_SAVE_DIRECTORY = os.path.join(dog_data, 'save_data')
     DEFAULT_NAMESPACE = ''
-    POINT_CLOUD_MAP_PATH = '/home/ztl/slam_data/3d_map/3dmap.pcd'  # 默认PCD路径
-    OCTOPLANNER_PARAMS_FILE = '/home/ztl/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/OctoPlanner3D-ROS2/config/params.yaml'  # 默认参数文件路径
+    POINT_CLOUD_MAP_PATH = os.path.join(dog_data, 'slam_data', '3d_map', '3dmap.pcd')
+    OCTOPLANNER_PARAMS_FILE = os.path.join(dog_src, 'OctoPlanner3D-ROS2', 'config', 'params.yaml')
 
 # 获取当前launch文件所在目录
 current_dir = os.path.dirname(os.path.abspath(__file__))
@@ -138,8 +142,11 @@ def generate_launch_description():
     ns_base_link_frame = PythonExpression(["'base_link' if '", ns, "' == '' else str('", ns, "/base_link')"])
     ns_aft_pgo_frame = PythonExpression(["'aft_pgo' if '", ns, "' == '' else str('", ns, "/aft_pgo')"])
     ns_scan_topic = PythonExpression(["'/scan' if '", ns, "' == '' else str('/", ns, "/scan')"])
-    ns_pointcloud_topic = PythonExpression(["'/lio/cloud_body' if '", ns, "' == '' else str('/", ns, "/lio/cloud_body')"])
+    ns_pointcloud_topic = PythonExpression(["'lio/cloud_body' if '", ns, "' == '' else str('", ns, "/lio/cloud_body')"])
     ns_map_topic = PythonExpression(["'/map' if '", ns, "' == '' else str('/", ns, "/map')"])
+    nav_through_poses_bt_xml = os.path.join(
+        NAV2_BASE_CODE_PATH, 'config',
+        'navigate_through_poses_w_replanning_and_recovery_3d.xml')
     # OctoPlanner 话题（支持namespace）
     ns_planned_path_topic = PythonExpression(["'/planned_path' if '", ns, "' == '' else str('/", ns, "/planned_path')"])
     ns_test_path_topic = PythonExpression(["'/test_path' if '", ns, "' == '' else str('/", ns, "/test_path')"])
@@ -600,7 +607,9 @@ def generate_launch_description():
             'odom_frame': ns_odom_frame,
             'base_frame': ns_base_footprint_frame,
             'scan_topic': ns_scan_topic,
-            'pointcloud_topic': ns_pointcloud_topic,
+            'pointcloud_topic': lio_config['pointcloud_topic'],
+            'odom_topic': 'lio/robo/odom' if SLAM_ALGORITHM.startswith('super_lio') else lio_config['odom_topic'],
+            'nav_through_poses_bt_xml': nav_through_poses_bt_xml,
             'map_topic': ns_map_topic,
         }.items()
     )
@@ -625,7 +634,7 @@ def generate_launch_description():
         remappings=[
             # OctoPlanner 通过 ComputePathToPose action 为 Nav2 提供路径，
             # 并直接发布到 /rkbot/plan 供 RViz 显示。
-            ("initialpose", '/initialpose'),
+            ("initialpose", 'initialpose'),
             ("clicked_point", "/clicked_point"),
             ("test_path", ns_test_path_topic),
         ],
@@ -642,7 +651,7 @@ def generate_launch_description():
         parameters=[{
             'use_sim_time': use_sim_time,
             'frame_id': ns_map_frame,
-            'output_topic': '/initialpose',
+            'output_topic': 'initialpose',
             'output_type': 'pose',
             'marker_name': 'goal_marker_localization',
             'initial_x': 0.0,
@@ -662,7 +671,7 @@ def generate_launch_description():
         parameters=[{
             'use_sim_time': use_sim_time,
             'frame_id': ns_map_frame,
-            'output_topic': '/goal_pose',
+            'output_topic': 'goal_pose',
             'output_type': 'pose_stamped',
             'marker_name': 'goal_marker_octo_planner',
             'initial_x': 2.0,

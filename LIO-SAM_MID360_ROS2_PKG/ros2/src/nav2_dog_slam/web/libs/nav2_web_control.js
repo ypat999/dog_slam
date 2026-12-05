@@ -38,9 +38,9 @@
     let ROBOT_FRAME = nsFrame('base_link');
     let AMCL_POSE_TOPIC = ns('/amcl_pose'); // AMCL发布的定位话题
     let PCL_POSE_TOPIC = ns('/pcl_pose'); // 3D定位(PCL)发布的定位话题
-    let CMD_TOPIC = '/cmd_vel';
-    let GOAL_TOPIC = '/goal_pose';
-    let INITIAL_POSE_TOPIC = '/initialpose';
+    let CMD_TOPIC = ns('/cmd_vel');
+    let GOAL_TOPIC = ns('/goal_pose');
+    let INITIAL_POSE_TOPIC = ns('/initialpose');
     let SCAN_TOPIC = ns('/scan'); // 激光扫描话题
     let TF_TOPIC = '/tf'; // TF话题始终在全局命名空间
     let PLAN_TOPIC = ns('/plan');
@@ -227,9 +227,9 @@
       ROBOT_FRAME = nsFrame('base_footprint');
       AMCL_POSE_TOPIC = ns('/amcl_pose');
       PCL_POSE_TOPIC = ns('/pcl_pose');
-      CMD_TOPIC = '/cmd_vel';
-      GOAL_TOPIC = '/goal_pose';
-      INITIAL_POSE_TOPIC = '/initialpose';
+      CMD_TOPIC = ns('/cmd_vel');
+      GOAL_TOPIC = ns('/goal_pose');
+      INITIAL_POSE_TOPIC = ns('/initialpose');
       SCAN_TOPIC = ns('/scan');
       PLAN_TOPIC = ns('/plan');
       FOOTPRINT_TOPIC = ns('/global_costmap/published_footprint');

@@ -548,7 +548,7 @@ lifecycle_manager:
 # # 单独的定位生命周期管理器配置
 # lifecycle_manager_localization:
 #   ros__parameters:
-    use_sim_time: true
+#     use_sim_time: true
 #     autostart: true
 #     node_names: ['map_server', 'amcl']
 #     bond_timeout_ms: 10000
@@ -799,7 +799,7 @@ bt_navigator:
 map_server:
   ros__parameters:
     use_sim_time: true
-    yaml_filename: /home/ywj/dog_slam/LIO-SAM_MID360_ROS2_PKG/map_sample/map.yaml
+    yaml_filename: /home/ywj/slam_data/map.yaml
 
 # =============================================================================
 # Smoother Server Configuration

@@ -72,7 +72,7 @@ source LIO-SAM_MID360_ROS2_PKG/ros2/install/setup.bash
 nohup ros2 bag record -o /home/ztl/slam_data/livox_record_tilt_test/ /livox/lidar /livox/imu --max-cache-size 5000000000 > record.log &
 tail -f record.log 
 ps -ef | grep  livox_record_tilt_test
-kill -
+kill -2 -
 
 # 关闭建图：
 sudo systemctl stop lio_sam_buildmap.service

@@ -101,14 +101,14 @@ LIO_TOPIC_CONFIGS = {
         'map_frame': 'map'
     },
     'super_lio': {
-        'pointcloud_topic': 'lio/cloud_body',
+        'pointcloud_topic': 'lio/cloud_body_dense',
         'odom_topic': 'lio/odom',
         'octomap_topic': 'lio/cloud_world',
         'target_frame': 'base_footprint',
         'map_frame': 'map'
     },
     'super_lio_zg': {
-        'pointcloud_topic': 'lio/cloud_body',
+        'pointcloud_topic': 'lio/cloud_body_dense',
         'odom_topic': 'lio/odom',
         'octomap_topic': 'lio/cloud_world',
         'target_frame': 'base_link',
@@ -142,7 +142,7 @@ def generate_launch_description():
     ns_base_link_frame = PythonExpression(["'base_link' if '", ns, "' == '' else str('", ns, "/base_link')"])
     ns_aft_pgo_frame = PythonExpression(["'aft_pgo' if '", ns, "' == '' else str('", ns, "/aft_pgo')"])
     ns_scan_topic = PythonExpression(["'/scan' if '", ns, "' == '' else str('/", ns, "/scan')"])
-    ns_pointcloud_topic = PythonExpression(["'lio/cloud_body' if '", ns, "' == '' else str('", ns, "/lio/cloud_body')"])
+    ns_pointcloud_topic = PythonExpression(["'lio/cloud_body_dense' if '", ns, "' == '' else str('", ns, "/lio/cloud_body_dense')"])
     ns_map_topic = PythonExpression(["'/map' if '", ns, "' == '' else str('/", ns, "/map')"])
     nav_through_poses_bt_xml = os.path.join(
         NAV2_BASE_CODE_PATH, 'config',
@@ -511,7 +511,7 @@ def generate_launch_description():
         launch_arguments={
             'rviz': 'false',
             'use_sim_time': use_sim_time,
-            'cloud_topic': lio_config['pointcloud_topic'],
+            'cloud_topic': ns_pointcloud_topic,
             'odom_topic': lio_config['odom_topic'],
         }.items()
     )

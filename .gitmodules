@@ -28,4 +28,4 @@
 [submodule "LIO-SAM_MID360_ROS2_PKG/ros2/src/uav_service"]
 	path = LIO-SAM_MID360_ROS2_PKG/ros2/src/uav_service
 	url = https://github.com/PandaL33/uav_service.git
-	branch = master
+	branch = RKDrone

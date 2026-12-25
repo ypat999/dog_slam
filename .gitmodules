@@ -25,3 +25,7 @@
 [submodule "LIO-SAM_MID360_ROS2_PKG/ros2/src/OctoPlanner3D-ROS2"]
 	path = LIO-SAM_MID360_ROS2_PKG/ros2/src/OctoPlanner3D-ROS2
 	url = https://github.com/ypat999/OctoPlanner3D-ROS2.git
+[submodule "LIO-SAM_MID360_ROS2_PKG/ros2/src/uav_service"]
+	path = LIO-SAM_MID360_ROS2_PKG/ros2/src/uav_service
+	url = https://github.com/PandaL33/uav_service.git
+	branch = master

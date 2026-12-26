@@ -1,0 +1,28 @@
+# 机器狗在 rkdrone park_livo 世界中的桥接配置（配合 livox_garden_rkdrone.launch.py）
+# 注意：
+# - 不桥接 /clock：由 rkdrone 的 ros_gz_bridge 从 /world/<world>/clock 提供；
+# - 不占用 /livox/lidar、/livox/imu：这两个话题属于无人机（obstacle_distance_publisher / ego_planner 依赖）。
+
+- ros_topic_name: "/dog/livox/lidar"
+  gz_topic_name: "/dog/livox/lidar/points"
+  ros_type_name: "sensor_msgs/msg/PointCloud2"
+  gz_type_name: "gz.msgs.PointCloudPacked"
+  direction: GZ_TO_ROS
+
+- ros_topic_name: "/dog/livox/imu"
+  gz_topic_name: "/dog/livox/imu"
+  ros_type_name: "sensor_msgs/msg/Imu"
+  gz_type_name: "gz.msgs.IMU"
+  direction: GZ_TO_ROS
+
+- ros_topic_name: "/dog/cmd_vel"
+  gz_topic_name: "/dog/cmd_vel"
+  ros_type_name: "geometry_msgs/msg/Twist"
+  gz_type_name: "gz.msgs.Twist"
+  direction: ROS_TO_GZ
+
+- ros_topic_name: "/dog/odom"
+  gz_topic_name: "/dog/odom"
+  ros_type_name: "nav_msgs/msg/Odometry"
+  gz_type_name: "gz.msgs.Odometry"
+  direction: GZ_TO_ROS

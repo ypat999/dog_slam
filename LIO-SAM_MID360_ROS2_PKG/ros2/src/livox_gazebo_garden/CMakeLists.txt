@@ -104,6 +104,10 @@ install(DIRECTORY launch config worlds urdf scan_mode rviz meshes
   DESTINATION share/${PROJECT_NAME}
 )
 
+install(PROGRAMS scripts/joint_keyboard_control.py
+  DESTINATION lib/${PROJECT_NAME}
+)
+
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
   ament_lint_auto_find_test_dependencies()

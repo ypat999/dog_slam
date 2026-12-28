@@ -7,7 +7,9 @@ Livox LiDAR Gazebo Garden 启动文件
 import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import ExecuteProcess, SetEnvironmentVariable, TimerAction
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, SetEnvironmentVariable, TimerAction
+from launch.conditions import IfCondition
+from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 
@@ -117,13 +119,79 @@ def generate_launch_description():
         prefix=['taskset -c 0,1,2,3'],
     )
 
+    # ---- 真值 odom 位姿桥（不跑 localization / LIO 的仿真导航）----
+    # Gazebo DiffDrive odom 作为定位真值：
+    #   odom -> base_footprint TF、map -> odom 恒等 TF、/pcl_pose（与 lidar_localization 同款）
+    declare_args = [
+        DeclareLaunchArgument('truth_pose', default_value='true',
+                              description='是否启用 Gazebo odom 真值位姿桥（TF + /pcl_pose）'),
+        DeclareLaunchArgument('odom_topic', default_value='/odom',
+                              description='Gazebo 真值里程计话题（bridge 后的 ROS 话题）'),
+        DeclareLaunchArgument('pose_topic', default_value='/pcl_pose',
+                              description='输出位姿话题（在线由 lidar_localization 发布）'),
+        DeclareLaunchArgument('map_frame', default_value='map'),
+        DeclareLaunchArgument('odom_frame', default_value='odom'),
+        DeclareLaunchArgument('base_frame', default_value='base_footprint'),
+    ]
+
+    truth_pose_condition = IfCondition(LaunchConfiguration('truth_pose'))
+
+    odom_truth_bridge = Node(
+        package='livox_gazebo_garden',
+        executable='gazebo_odom_truth_bridge.py',
+        name='gazebo_odom_truth_bridge',
+        arguments=[
+            '--odom-topic', LaunchConfiguration('odom_topic'),
+            '--pose-topic', LaunchConfiguration('pose_topic'),
+            '--map-frame', LaunchConfiguration('map_frame'),
+            '--odom-frame', LaunchConfiguration('odom_frame'),
+            '--base-frame', LaunchConfiguration('base_frame'),
+            '--use-sim-time', 'true',
+        ],
+        output='screen',
+        condition=truth_pose_condition,
+    )
+
+    # map 与 odom 原点对齐：无定位节点时用恒等 map->odom 顶替 lidar_localization 的 TF
+    static_map_to_odom = Node(
+        package='tf2_ros',
+        executable='static_transform_publisher',
+        name='static_map_to_odom',
+        parameters=[{'use_sim_time': True}],
+        arguments=[
+            '0.0', '0.0', '0.0', '0.0', '0.0', '0.0',
+            LaunchConfiguration('map_frame'),
+            LaunchConfiguration('odom_frame'),
+        ],
+        output='screen',
+        condition=truth_pose_condition,
+    )
+
+    # SDF 中 livox_frame 相对 base_footprint_gazebo 的安装位姿 (0.07, 0, 0.1, rpy 0, 0.5236, 0)
+    static_base_to_livox = Node(
+        package='tf2_ros',
+        executable='static_transform_publisher',
+        name='static_base_to_livox',
+        parameters=[{'use_sim_time': True}],
+        arguments=[
+            '0.07', '0.0', '0.1', '0.0', '0.5236', '0.0',
+            LaunchConfiguration('base_frame'),
+            'livox_frame',
+        ],
+        output='screen',
+        condition=truth_pose_condition,
+    )
 
     return LaunchDescription([
+        *declare_args,
         *env_vars,
         gazebo_process,
         # robot_state_publisher,
         TimerAction(period=15.0, actions=[spawn_entity]),
         static_transform_livox_frame_to_mid360_robot_livox_frame_lidar,
+        static_map_to_odom,
+        static_base_to_livox,
+        odom_truth_bridge,
         TimerAction(period=20.0, actions=[
             bridge_node,
             # joint_state_publisher,  # 已禁用

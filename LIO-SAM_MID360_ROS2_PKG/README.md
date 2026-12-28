@@ -331,9 +331,9 @@ ros2 launch livox_gazebo_garden livox_garden.launch.py
 ```
 
 - 启动 `gz sim -r worlds/ego.sdf`，15s 后生成 `mid360_robot`，20s 后启动 `ros2_gz_bridge` 与 rviz2。
-- 桥接话题：`/clock`、`/livox/lidar`（frame `mid360_robot/livox_frame/lidar`）、`/livox/imu`、`/cmd_vel`（ROS→GZ）。
-- 静态 TF：`livox_frame → mid360_robot/livox_frame/lidar`（identity）。
-- 注意：`bridge.yaml` 中 `/odom` 当前被注释（ROS 侧无 `/odom`、无 `odom→base_footprint` TF）；gz 侧 DiffDrive 已发布 `/odom`（frame `odom`，child `base_footprint_gazebo`），按需取消注释即可。
+- 桥接话题：`/clock`、`/livox/lidar`（frame `mid360_robot/livox_frame/lidar`）、`/livox/imu`、`/odom`（GZ→ROS，frame `odom`，child `base_footprint_gazebo`）、`/cmd_vel`（ROS→GZ）。
+- 静态 TF：`livox_frame → mid360_robot/livox_frame/lidar`（identity）、`map → odom`（identity）、`base_footprint → livox_frame`（安装位姿 `0.07, 0, 0.1, rpy 0, 0.5236, 0`）。
+- 真值位姿桥 `gazebo_odom_truth_bridge`：订阅 `/odom`，发布 `odom → base_footprint` TF 与 `/pcl_pose`（frame `map`，与 `lidar_localization` 同款 QoS），供无 localization 的仿真导航/调度使用；`truth_pose:=false` 可关闭。
 
 #### 与 XTDrone2/rkdrone_gz_sim 联合仿真（机器狗 + 无人机）
 
@@ -352,8 +352,9 @@ ros2 run livox_gazebo_garden joint_keyboard_control.py
 
 - 机器狗所有 gz 话题加 `/<robot_name>/` 前缀（默认 `dog`），避免与无人机的 `/livox/lidar`、`/livox/imu` 冲突：
   - ROS 话题：`/dog/livox/lidar`、`/dog/livox/imu`、`/dog/cmd_vel`、`/dog/odom`
-  - gz 帧：`dog/odom → dog/base_footprint_gazebo`；静态 TF `dog/livox_frame → dog/livox_frame/lidar`
-- 常用参数：`robot_name`（默认 `dog`）、`world`（默认 `park_livo`）、`x`/`y`/`z`/`yaw`（默认 `0.7 / 0.0 / -0.28 / 0.0`，位于 park_livo 原点地面垫片上）、`rviz`（默认 `false`）、`launch_rkdrone`（默认 `false`）。
+  - gz 帧：`dog/odom → dog/base_footprint_gazebo`；静态 TF `dog/map → dog/odom`（恒等）、`dog/base_footprint → dog/livox_frame → dog/livox_frame/lidar`
+  - 真值位姿桥：同独立仿真脚本，按 `robot_name` 加帧前缀，发布 `dog/odom → dog/base_footprint` TF、`/pcl_pose` 与 `/dog/pcl_pose`
+- 常用参数：`robot_name`（默认 `dog`）、`world`（默认 `park_livo`）、`x`/`y`/`z`/`yaw`（默认 `0.7 / 0.0 / -0.28 / 0.0`，位于 park_livo 原点地面垫片上）、`rviz`（默认 `false`）、`launch_rkdrone`（默认 `false`）、`truth_pose`（默认 `true`）、`odom_topic`（默认留空用 `/<robot_name>/odom`）。
 - 运行时从 `my_robot.sdf` 派生带命名空间的临时 SDF，并把 `package://` 网格路径改写为安装目录绝对路径；WSL2 mirrored 网络下固定 `GZ_IP=127.0.0.1`。
 
 ### SLAM算法选择
@@ -568,41 +569,60 @@ ros2 topic pub /goal_pose geometry_msgs/msg/PoseStamped \
 # 第2次点击：终点（自动规划测试路径）
 ```
 
-#### Gazebo 真值 odom 三维导航（流程排查与接入方案）
+#### Gazebo 真值 odom 三维导航（无 localization 方案）
 
-目标：不跑 LIO，直接用 Gazebo DiffDrive 的 `/odom` 真值作为里程计，仅保留 `lidar_localization_ros2` 做 map→odom 校正，驱动 3D 导航栈（`octo_planner_rviz_node` + `bt_navigator` + `controller_server`）。
+目标：不跑 LIO，也不跑 `lidar_localization_ros2`，直接用 Gazebo DiffDrive 的 odom 真值作为定位，驱动 3D 导航栈（`octo_planner_rviz_node` + `bt_navigator` + `controller_server`）。思路与 `uav_service/src/task_dispatcher` 无人机仿真一致（Gazebo odom 真值 → 在线链路认的位姿话题），机器狗侧额外需要 TF 与 `/pcl_pose`。
 
-期望数据链：
+数据链（独立仿真）：
 
 ```
-gz /odom ──bridge──> ROS /odom ──odom_to_tf──> TF odom→base_footprint
-基准 pcd + /livox/lidar + /odom → lidar_localization (GICP) → TF map→odom（/tf_static）
+gz /odom ──bridge──> ROS /odom ──gazebo_odom_truth_bridge──> TF odom→base_footprint
+                                                   ├──> /pcl_pose（frame=map，同 lidar_localization 载荷/QoS）
+                                                   └──> static TF map→odom（恒等）
+static TF base_footprint→livox_frame→mid360_robot/livox_frame/lidar
 TF map→base_footprint → octo_planner (action compute_path_to_pose) → BT → controller_server(MPPI) → /cmd_vel → gz
 ```
 
-已核实的要点：
+`/pcl_pose` 关联关系：
 
-- 3D 栈与 LIO 解耦：`lio_nav2_unified_3d.launch.py` 不启动 LIO 时不依赖任何 LIO 话题；BT 的 `ComputePathToPose` 直连 `octo_planner_rviz_node` 的 action server（无 planner_server）；OctoPlanner 只吃 `input_pcd`，不依赖 2D `/map`（缺 2D `map.yaml` 只会让 map_server 配置失败，不阻断 3D 规划/控制）。
-- 独立仿真现状（`livox_garden.launch.py`）：ROS 侧只有 `/clock`、`/livox/lidar`、`/livox/imu`、`/cmd_vel`；**缺** `/odom` 桥接、`odom→base_footprint` TF、`base_footprint→livox_frame` 静态 TF；gz 侧 `/odom` 与 `/tf` 已由 DiffDrive 发布。
-- `lidar_localization_dog.launch.py`：当前未声明/下传 `use_sim_time`，`cloud_topic` 在 3D launch 中固定为 `lio/cloud_body_dense`，`map_path` 是 `global_config.POINT_CLOUD_MAP_PATH` 常量不可 launch 覆盖；`localization_dog.yaml` 的帧为 `rkbot/map`、`rkbot/odom`、`rkbot/base_footprint`，需覆盖为 `map`、`odom`、`base_footprint`。
-- `localization_dog.yaml` 关闭了 search/angle/z 搜索，`initial_score_threshold: 0.1`、`gicp_corr_dist_threshold: 3.0`，首帧 GICP 对初始位姿敏感；重定位触发条件为位移 > 10m 且间隔 > 5s（仿真 odom 真值下可接受）。
-- `map_path` 与 OctoPlanner 的 `input_pcd` 使用同一个 pcd（`~/slam_data/3d_map/1f_down10.pcd`，当前不存在）。
+- 真机上 `/pcl_pose` 由 `lidar_localization_ros2` 发布：`geometry_msgs/PoseWithCovarianceStamped`，`frame_id=map`，内容为 map→base_footprint 位姿，QoS `RELIABLE + TRANSIENT_LOCAL, depth=1`。
+- 消费方：`task_dispatcher`（`ROBOT_TYPE=default` 机器狗分支订阅绝对话题 `/pcl_pose`，写入 `_robot_state['position']` 供到位判定、停滞 watchdog 与上报）以及 `nav2_web_control.js` 的位置源 `pcl_pose`（`ns('/pcl_pose')`）。
+- 仿真不启定位节点，由 `livox_gazebo_garden/scripts/gazebo_odom_truth_bridge.py` 从 Gazebo odom 生成同款消息：map 与 odom 原点对齐（`map→odom` 恒等），`/pcl_pose.pose.pose` 直接取 `odom.pose.pose`；QoS/载荷与在线订阅端及 task_dispatcher 的 `sim_pcl_pose_bridge.py` 一致。联合仿真（rkdrone）同时发布 `/pcl_pose`（task_dispatcher 用）与 `/<robot_name>/pcl_pose`（ns 下 web 用）。
 
-待接入基准 pcd 后实施的改动：
+启动方式：
 
-1. `livox_gazebo_garden/config/bridge.yaml`：取消注释 `/odom`（GZ_TO_ROS，`nav_msgs/msg/Odometry`）。
-2. `livox_garden.launch.py`：新增 odom→base_footprint TF 节点（订阅 `/odom` 发 TF）；新增静态 TF `base_footprint→livox_frame`（SDF 位姿 `0.07, 0, 0.1, rpy 0, 0.5236, 0`）。
-3. `lio_nav2_unified_3d.launch.py`：新增 `gazebo_gt` 配置（`pointcloud_topic: livox/lidar`、`odom_topic: /odom`，不启 LIO）；`lidar_localization_launch` 的 `cloud_topic` 改为取 `lio_config['pointcloud_topic']`；给 `octo_planner_node` 传 `use_sim_time`。
-4. `lidar_localization_dog.launch.py`：声明并下传 `use_sim_time`，新增 `global_frame_id`/`odom_frame_id`/`base_frame_id`/`map_path` 参数覆盖。
-5. pcd 约定：坐标系为 `map`、z 向上、地面 z≈0、原点与朝向与机器狗 spawn 位姿 (0,0,0,yaw=0) 对齐（否则通过 `/initialpose`，frame 必须为 `map`，重设初始位姿）。
+```bash
+# 终端1：Gazebo 仿真 + odom 真值桥（map→odom、odom→base_footprint、/pcl_pose）
+ros2 launch livox_gazebo_garden livox_garden.launch.py
+
+# 终端2：3D 导航（gazebo_gt：不启 LIO、不启 lidar_localization）
+SLAM_ALGORITHM=gazebo_gt ros2 launch nav2_dog_slam lio_nav2_unified_3d.launch.py
+```
+
+联合仿真（与 rkdrone 共存）时机器狗帧带 `/<robot_name>/` 前缀，导航需带同名 `ns`：
+
+```bash
+ros2 launch livox_gazebo_garden livox_garden_rkdrone.launch.py
+SLAM_ALGORITHM=gazebo_gt ros2 launch nav2_dog_slam lio_nav2_unified_3d.launch.py ns:=dog
+```
+
+已实施的改动：
+
+1. `livox_gazebo_garden/config/bridge.yaml`：启用 `/odom`（GZ→ROS，`nav_msgs/msg/Odometry`）；`bridge_rkdrone.yaml` 已有 `/dog/odom`。
+2. 新增 `livox_gazebo_garden/scripts/gazebo_odom_truth_bridge.py`：订阅 odom 真值，发布 `odom→base_footprint` TF 与 `/pcl_pose`（可重复 `--pose-topic`；与在线定位载荷/QoS 一致）。
+3. `livox_garden.launch.py` / `livox_garden_rkdrone.launch.py`：启动真值桥，新增静态 TF `map→odom`（恒等）与 `base_footprint→livox_frame`（SDF 安装位姿 `0.07, 0, 0.1, rpy 0, 0.5236, 0`）；`truth_pose:=false` 可关闭。
+4. `nav2_dog_slam/launch/lio_nav2_unified_3d.launch.py`：新增 `gazebo_gt` 配置（`pointcloud_topic: livox/lidar`、`odom_topic: odom`，不启 LIO）；`gazebo_gt` 下跳过 `lidar_localization_dog.launch.py` 与定位用交互 marker；`octo_planner_node` 传入 `use_sim_time`；定位 `cloud_topic` 改为取 `lio_config['pointcloud_topic']`（保留 ns 前缀）。
+5. pcd 约定：坐标系为 `map`、z 向上、地面 z≈0、原点与朝向与机器狗 spawn 位姿 (0,0,0,yaw=0) 对齐。
 
 已知注意事项：
 
 - 仿真狗为四轮差速 + 前轮转向模型，`nav2_params_3d.yaml` 中 MPPI 为 Omni 配置，横向 `vy` 不会被执行（直行/原地转可用，侧移无效）。
 - 交互 marker `goal_pose_marker_octo_planner` 的 `initial_z=1.0`，OctoPlanner 还会给目标 z 加 `goal_z=0.3`；地面导航目标应给 z=0。
+- 无定位节点后不再提供 `/initialpose` 重定位；若 pcd 与 spawn 位姿不一致，需调整 map/pcd 对齐或改静态 `map→odom`。
 
 ## 最新更新
 
+- **2026-12-28**: 机器狗导航仿真改为不依赖 localization，直接使用 Gazebo odom 真值：新增 `gazebo_odom_truth_bridge.py` 发布 `odom→base_footprint` TF 与 `/pcl_pose`，仿真 launch 增补 `map→odom`、`base_footprint→livox_frame` 静态 TF 并启用 `/odom` 桥接，`lio_nav2_unified_3d.launch.py` 新增 `gazebo_gt` 模式（跳过 LIO 与 `lidar_localization`）
 - **2026-12-26**: livox_gazebo_garden 适配 rkdrone_gz_sim 联合仿真（`livox_garden_rkdrone.launch.py`、`bridge_rkdrone.yaml`、`joint_keyboard_control.py`，狗话题加 `/dog/` 前缀）；排查并记录 Gazebo 真值 odom 三维导航接入流程（bridge `/odom`、odom→TF、`gazebo_gt` 模式、localization 参数化、pcd 约定）
 - **2026-07-15**: OctoPlanner3D独立子模块化（原symlink），A*方向一致性/对角线惩罚，两阶段梯度下降路径平滑，占据缓存优化提速；激光定位双阈值（初始0.5/持续0.02）；Super-LIO时间戳统一修复PGO错位、fitness score优化；SC-PGO小狗参数优化；3D专用BT XML和nav2_params_3d.yaml；3D Web控制界面；OctoPlanner配置统一到global_config；pointcloud_to_laserscan namespace修复
 - **2026-07-27**: README 新增「技术优势」章节，突出 2D/3D 双层导航差异化能力；traversability_layer 优化 TF 漂移、backbuffer 双缓冲、mutex 分离、Z 轴收缩

@@ -105,6 +105,7 @@ install(DIRECTORY launch config worlds urdf scan_mode rviz meshes
 )
 
 install(PROGRAMS scripts/joint_keyboard_control.py
+  scripts/gazebo_odom_truth_bridge.py
   DESTINATION lib/${PROJECT_NAME}
 )
 

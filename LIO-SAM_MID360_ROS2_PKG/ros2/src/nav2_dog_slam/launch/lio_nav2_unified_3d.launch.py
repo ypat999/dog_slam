@@ -121,6 +121,16 @@ LIO_TOPIC_CONFIGS = {
         'target_frame': 'base_footprint',
         'map_frame': 'map'
     },
+    # Gazebo 真值 odom：不跑 LIO、不跑 lidar_localization。
+    # 位姿由 livox_gazebo_garden 的 gazebo_odom_truth_bridge 从 gz odom 发布：
+    # map->odom 恒等、odom->base_footprint、/pcl_pose。
+    'gazebo_gt': {
+        'pointcloud_topic': 'livox/lidar',
+        'odom_topic': 'odom',
+        'octomap_topic': 'livox/lidar',
+        'target_frame': 'base_footprint',
+        'map_frame': 'map'
+    },
     'no_lio': {
         'pointcloud_topic': 'lio/cloud_world',
         'odom_topic': 'lio/odom',
@@ -142,7 +152,6 @@ def generate_launch_description():
     ns_base_link_frame = PythonExpression(["'base_link' if '", ns, "' == '' else str('", ns, "/base_link')"])
     ns_aft_pgo_frame = PythonExpression(["'aft_pgo' if '", ns, "' == '' else str('", ns, "/aft_pgo')"])
     ns_scan_topic = PythonExpression(["'/scan' if '", ns, "' == '' else str('/", ns, "/scan')"])
-    ns_pointcloud_topic = PythonExpression(["'lio/cloud_body_dense' if '", ns, "' == '' else str('", ns, "/lio/cloud_body_dense')"])
     ns_map_topic = PythonExpression(["'/map' if '", ns, "' == '' else str('/", ns, "/map')"])
     nav_through_poses_bt_xml = os.path.join(
         NAV2_BASE_CODE_PATH, 'config',
@@ -205,6 +214,11 @@ def generate_launch_description():
     # 根据SLAM_ALGORITHM参数选择启动不同的SLAM算法
     # 获取当前选择的LIO算法的话题配置
     lio_config = LIO_TOPIC_CONFIGS.get(SLAM_ALGORITHM, LIO_TOPIC_CONFIGS['super_lio'])
+    lio_cloud_topic = lio_config['pointcloud_topic']
+    ns_pointcloud_topic = PythonExpression([
+        f"'{lio_cloud_topic}' if '", ns,
+        f"' == '' else str('/", ns, f"/{lio_cloud_topic}')"
+    ])
     
     # FAST-LIO
     fast_lio_launch = IncludeLaunchDescription(
@@ -325,7 +339,7 @@ def generate_launch_description():
     # 注意：dynamic_base_footprint发布功能已迁移到各LIO算法的C++部分，此处不再需要
     
     # PointCloud to LaserScan 节点
-    if str(SLAM_ALGORITHM).endswith('gazebo'):
+    if str(SLAM_ALGORITHM).endswith('gazebo') or str(SLAM_ALGORITHM) == 'gazebo_gt':
         min_height = 0.2
     else:
         min_height = -0.3
@@ -513,7 +527,10 @@ def generate_launch_description():
             'use_sim_time': use_sim_time,
             'cloud_topic': ns_pointcloud_topic,
             'odom_topic': lio_config['odom_topic'],
-        }.items()
+        }.items(),
+        # gazebo_gt 直接用 Gazebo odom 真值（gazebo_odom_truth_bridge 提供 map->odom/odom->base 与 /pcl_pose），
+        # 不启动激光定位节点
+        condition=IfCondition(PythonExpression(["'", SLAM_ALGORITHM, "' != 'gazebo_gt'"]))
     )
 
 
@@ -629,6 +646,7 @@ def generate_launch_description():
                 "frame_id": ns_map_frame,
                 "robot_base_frame": ns_base_footprint_frame,
                 "map_frame": ns_map_frame,
+                "use_sim_time": use_sim_time,
             },
         ],
         remappings=[
@@ -658,6 +676,7 @@ def generate_launch_description():
             'initial_y': 0.0,
             'initial_z': 1.0,
         }],
+        condition=IfCondition(PythonExpression(["'", SLAM_ALGORITHM, "' != 'gazebo_gt'"]))
     )
 
     # 交互式三维目标点 marker -> /goal_pose (PoseStamped)

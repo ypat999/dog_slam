@@ -115,6 +115,10 @@ def generate_launch_description():
                               description='是否启动 rviz2'),
         DeclareLaunchArgument('launch_rkdrone', default_value='false',
                               description='true 时一并启动 rkdrone 世界与无人机'),
+        DeclareLaunchArgument('truth_pose', default_value='true',
+                              description='是否启用 Gazebo odom 真值位姿桥（TF + /pcl_pose）'),
+        DeclareLaunchArgument('odom_topic', default_value='',
+                              description='Gazebo 真值里程计话题，留空自动用 /<robot_name>/odom'),
     ]
 
     # WSL2 mirrored 网络下 gz-transport 必须固定回环，否则 spawn/bridge 客户端报 Host unreachable
@@ -174,6 +178,62 @@ def generate_launch_description():
         condition=IfCondition(LaunchConfiguration('rviz')),
     )
 
+    # ---- 真值 odom 位姿桥（与独立仿真同一脚本；帧/话题按 robot_name 加前缀）----
+    # 机器狗在 /<robot_name>/ 命名空间下跑 3D 导航时：
+    #   <robot_name>/odom -> <robot_name>/base_footprint TF、<robot_name>/map -> <robot_name>/odom 恒等 TF、
+    #   /pcl_pose（task_dispatcher 机器狗分支订阅的绝对话题）+ /<robot_name>/pcl_pose（ns 下 web 用）
+    truth_pose_condition = IfCondition(LaunchConfiguration('truth_pose'))
+    robot_name_expr = LaunchConfiguration('robot_name')
+    dog_odom_topic = PythonExpression([
+        "'", LaunchConfiguration('odom_topic'), "' or '/", robot_name_expr, "/odom'"
+    ])
+
+    odom_truth_bridge = Node(
+        package='livox_gazebo_garden',
+        executable='gazebo_odom_truth_bridge.py',
+        name='dog_gazebo_odom_truth_bridge',
+        arguments=[
+            '--odom-topic', dog_odom_topic,
+            '--pose-topic', '/pcl_pose',
+            '--pose-topic', PythonExpression(["'/", robot_name_expr, "/pcl_pose'"]),
+            '--map-frame', PythonExpression(["'", robot_name_expr, "/map'"]),
+            '--odom-frame', PythonExpression(["'", robot_name_expr, "/odom'"]),
+            '--base-frame', PythonExpression(["'", robot_name_expr, "/base_footprint'"]),
+            '--use-sim-time', 'true',
+        ],
+        output='screen',
+        condition=truth_pose_condition,
+    )
+
+    static_map_to_odom = Node(
+        package='tf2_ros',
+        executable='static_transform_publisher',
+        name='dog_static_map_to_odom',
+        parameters=[{'use_sim_time': True}],
+        arguments=[
+            '0.0', '0.0', '0.0', '0.0', '0.0', '0.0',
+            PythonExpression(["'", robot_name_expr, "/map'"]),
+            PythonExpression(["'", robot_name_expr, "/odom'"]),
+        ],
+        output='screen',
+        condition=truth_pose_condition,
+    )
+
+    # SDF 中 livox_frame 相对 base_footprint_gazebo 的安装位姿 (0.07, 0, 0.1, rpy 0, 0.5236, 0)
+    static_base_to_livox = Node(
+        package='tf2_ros',
+        executable='static_transform_publisher',
+        name='dog_static_base_to_livox',
+        parameters=[{'use_sim_time': True}],
+        arguments=[
+            '0.07', '0.0', '0.1', '0.0', '0.5236', '0.0',
+            PythonExpression(["'", robot_name_expr, "/base_footprint'"]),
+            PythonExpression(["'", robot_name_expr, "/livox_frame'"]),
+        ],
+        output='screen',
+        condition=truth_pose_condition,
+    )
+
     return LaunchDescription([
         *declare_args,
         *env_vars,
@@ -182,5 +242,8 @@ def generate_launch_description():
         spawn_with_rkdrone,
         bridge_node,
         static_tf,
+        static_map_to_odom,
+        static_base_to_livox,
+        odom_truth_bridge,
         rviz_node,
     ])

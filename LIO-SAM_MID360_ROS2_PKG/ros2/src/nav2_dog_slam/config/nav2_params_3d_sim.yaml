@@ -54,14 +54,14 @@ controller_server:
       transform_tolerance: 0.3  # 增加变换容差，适应3D环境
       
       # 四轮差速（滑移转向）速度限制，匹配小车物理能力
-      vx_std: 0.2
-      wz_std: 0.4
+      vx_std: 1.0
+      wz_std: 0.2
 
-      vx_max: 0.5
+      vx_max: 2.0
       vy_max: 0.0
       
       vy_std: 0.01
-      vx_min: -0.2
+      vx_min: -0.5
       wz_max: 1.0
       
       # 温度参数

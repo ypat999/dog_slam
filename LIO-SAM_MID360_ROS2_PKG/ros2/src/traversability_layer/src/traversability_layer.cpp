@@ -1324,6 +1324,38 @@ void TraversabilityLayer::computeGroundSlope()
 {
   float res = static_cast<float>(cell_resolution_);
 
+  // 坡度用的平滑高度场（3x3 均值）：0.1m 栅格上的离散台阶/悬崖会被摊平到
+  // 低于 slope_cost_start 的坡度，连续坡面（如 45° 斜坡）内部梯度保持不变。
+  // height_diff_up/down 仍使用未平滑的真实地面高度，按 step 容限判定。
+  std::vector<float> smooth_z(ground_map_.size(), 0.0f);
+#pragma omp parallel for collapse(2) schedule(static)
+  for (int cy = 0; cy < static_cast<int>(ground_size_y_); cy++) {
+    for (int cx = 0; cx < static_cast<int>(ground_size_x_); cx++) {
+      size_t idx = groundIndex(static_cast<unsigned int>(cx),
+                               static_cast<unsigned int>(cy));
+      if (!ground_map_[idx].has_ground) continue;
+      float z_sum = 0.0f;
+      int cnt = 0;
+      for (int dy = -1; dy <= 1; dy++) {
+        for (int dx = -1; dx <= 1; dx++) {
+          int nx = cx + dx;
+          int ny = cy + dy;
+          if (nx < 0 || nx >= static_cast<int>(ground_size_x_) ||
+              ny < 0 || ny >= static_cast<int>(ground_size_y_))
+          {
+            continue;
+          }
+          size_t nidx = groundIndex(static_cast<unsigned int>(nx),
+                                    static_cast<unsigned int>(ny));
+          if (!ground_map_[nidx].has_ground) continue;
+          z_sum += ground_map_[nidx].ground_z;
+          cnt++;
+        }
+      }
+      smooth_z[idx] = cnt > 0 ? z_sum / static_cast<float>(cnt) : ground_map_[idx].ground_z;
+    }
+  }
+
 #pragma omp parallel for collapse(2) schedule(static)
   for (int cy = 0; cy < static_cast<int>(ground_size_y_); cy++) {
     for (int cx = 0; cx < static_cast<int>(ground_size_x_); cx++) {
@@ -1332,12 +1364,14 @@ void TraversabilityLayer::computeGroundSlope()
       if (!ground_map_[idx].has_ground) continue;
 
       float z_center = ground_map_[idx].ground_z;
+      float s_center = smooth_z[idx];
       float max_diff = 0.0f;
       float max_diff_up = 0.0f;    // 邻域比本格高（上台阶）
       float max_diff_down = 0.0f;  // 邻域比本格低（下落）
       float slope_x = 0.0f;
       float slope_y = 0.0f;
 
+      // 坡度用平滑高度场，台阶用原始高度
       float z_xp = 0.0f, z_xm = 0.0f, z_yp = 0.0f, z_ym = 0.0f;
       bool has_xp = false, has_xm = false, has_yp = false, has_ym = false;
 
@@ -1345,7 +1379,7 @@ void TraversabilityLayer::computeGroundSlope()
         size_t nidx = groundIndex(static_cast<unsigned int>(cx + 1),
                                   static_cast<unsigned int>(cy));
         if (ground_map_[nidx].has_ground) {
-          z_xp = ground_map_[nidx].ground_z;
+          z_xp = smooth_z[nidx];
           has_xp = true;
         }
       }
@@ -1353,7 +1387,7 @@ void TraversabilityLayer::computeGroundSlope()
         size_t nidx = groundIndex(static_cast<unsigned int>(cx - 1),
                                   static_cast<unsigned int>(cy));
         if (ground_map_[nidx].has_ground) {
-          z_xm = ground_map_[nidx].ground_z;
+          z_xm = smooth_z[nidx];
           has_xm = true;
         }
       }
@@ -1361,7 +1395,7 @@ void TraversabilityLayer::computeGroundSlope()
         size_t nidx = groundIndex(static_cast<unsigned int>(cx),
                                   static_cast<unsigned int>(cy + 1));
         if (ground_map_[nidx].has_ground) {
-          z_yp = ground_map_[nidx].ground_z;
+          z_yp = smooth_z[nidx];
           has_yp = true;
         }
       }
@@ -1369,25 +1403,43 @@ void TraversabilityLayer::computeGroundSlope()
         size_t nidx = groundIndex(static_cast<unsigned int>(cx),
                                   static_cast<unsigned int>(cy - 1));
         if (ground_map_[nidx].has_ground) {
-          z_ym = ground_map_[nidx].ground_z;
+          z_ym = smooth_z[nidx];
           has_ym = true;
         }
       }
 
-      if (has_xp && has_xm) {
-        slope_x = (z_xp - z_xm) / (2.0f * res);
-      } else if (has_xp) {
-        slope_x = (z_xp - z_center) / res;
-      } else if (has_xm) {
-        slope_x = (z_center - z_xm) / res;
-      }
+      // 单格内连续坡面能产生的最大高差：超过它的相邻高差视为离散台阶/悬崖，
+      // 不计入坡度（否则 0.1m 栅格上的 0.2m 落差会被放大成 45°~63° 陡坡并直接判致命），
+      // 台阶改由 height_diff_up / height_diff_down（step_height / step_down 容限）判定
+      const float slope_jump_tol = res * std::tan(static_cast<float>(max_slope_traversable_));
+      auto continuous_slope = [&](bool has_a, float za, bool has_b, float zb, float & out) -> bool {
+        if (has_a && has_b) {
+          const float d_a = za - s_center;
+          const float d_b = s_center - zb;
+          if (std::fabs(d_a - d_b) > slope_jump_tol) return false;  // 一侧是台阶突变
+          out = (za - zb) / (2.0f * res);
+          return true;
+        }
+        if (has_a) {
+          const float d = za - s_center;
+          if (std::fabs(d) > slope_jump_tol) return false;
+          out = d / res;
+          return true;
+        }
+        if (has_b) {
+          const float d = s_center - zb;
+          if (std::fabs(d) > slope_jump_tol) return false;
+          out = d / res;
+          return true;
+        }
+        return false;
+      };
 
-      if (has_yp && has_ym) {
-        slope_y = (z_yp - z_ym) / (2.0f * res);
-      } else if (has_yp) {
-        slope_y = (z_yp - z_center) / res;
-      } else if (has_ym) {
-        slope_y = (z_center - z_ym) / res;
+      if (!continuous_slope(has_xp, z_xp, has_xm, z_xm, slope_x)) {
+        slope_x = 0.0f;
+      }
+      if (!continuous_slope(has_yp, z_yp, has_ym, z_ym, slope_y)) {
+        slope_y = 0.0f;
       }
 
       ground_map_[idx].slope_x = slope_x;

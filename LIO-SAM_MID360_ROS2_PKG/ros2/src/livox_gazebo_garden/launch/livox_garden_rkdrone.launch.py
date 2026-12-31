@@ -219,14 +219,14 @@ def generate_launch_description():
         condition=truth_pose_condition,
     )
 
-    # SDF 中 livox_frame 相对 base_footprint_gazebo 的安装位姿 (0.07, 0, 0.1, rpy 0, 0.5236, 0)
+    # SDF 中 livox_frame 相对 base_footprint_gazebo 的安装位姿 (0.07, 0, 0.38, rpy 0, 0.5236, 0)
     static_base_to_livox = Node(
         package='tf2_ros',
         executable='static_transform_publisher',
         name='dog_static_base_to_livox',
         parameters=[{'use_sim_time': True}],
         arguments=[
-            '0.07', '0.0', '0.1', '0.0', '0.5236', '0.0',
+            '0.07', '0.0', '0.38', '0.0', '0.5236', '0.0',
             PythonExpression(["'", robot_name_expr, "/base_footprint'"]),
             PythonExpression(["'", robot_name_expr, "/livox_frame'"]),
         ],

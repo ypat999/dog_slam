@@ -1,0 +1,456 @@
+# =============================================================================
+# NAV2 Configuration - 3D Navigation (Simulation Only / Gazebo)
+# =============================================================================
+# 注意：本文件仅用于 Gazebo 仿真（SLAM_ALGORITHM=gazebo_gt/super_lio_gazebo）。
+# 实机配置为同目录下的 nav2_params_3d.yaml，仿真调参请改本文件。
+# 架构说明：
+# - 全局规划：OctoPlanner3D（octo_planner_rviz_node 提供 ComputePathToPose action）
+# - 局部规划：MPPI Controller（四轮差速，适配三维路径）
+# =============================================================================
+
+# =============================================================================
+# Controller Server Configuration - MPPI控制器（适配3D路径跟随）
+# =============================================================================
+controller_server:
+  ros__parameters:
+    use_sim_time: true
+    
+    controller_frequency: 20.0
+    failure_tolerance: 3.0
+
+    min_x_velocity_threshold: 0.05
+    min_y_velocity_threshold: 0.1
+    min_theta_velocity_threshold: 0.1
+
+    odom_topic: "lio/robo/odom"
+    publish_zero_velocity: true
+    
+    controller_plugins: ["FollowPath"]
+    goal_checker_plugins: ["goal_checker"]
+    progress_checker_plugin: "progress_checker"
+  
+    # 进度检查器参数 - 适配3D导航（放宽阈值）
+    progress_checker:
+      plugin: "nav2_controller::SimpleProgressChecker"
+      required_movement_radius: 0.15  # 放宽移动半径，3D导航可能需要更大容忍
+      movement_time_allowance: 25.0  # 增加时间容差，3D路径可能更长
+    
+    # 目标检查器参数 - 适配3D导航终点精度
+    goal_checker:
+      plugin: "nav2_controller::StoppedGoalChecker"
+      xy_goal_tolerance: 0.5  # 适度放宽位置容差
+      yaw_goal_tolerance: 0.25  # 滑移转向终点原地旋转有漂移，放宽角度容差
+      trans_stopped_velocity: 1.5
+      rot_stopped_velocity: 1.5
+      stateful: true
+
+    # MPPI控制器参数 - 全向移动配置（适配3D路径）
+    FollowPath:
+      plugin: "nav2_mppi_controller::MPPIController"
+
+      time_steps: 35  # 增加时间步数，3D路径更长需要更多前瞻
+      model_dt: 0.05
+      batch_size: 250  # 增加批量大小，提高3D路径规划质量
+      transform_tolerance: 0.3  # 增加变换容差，适应3D环境
+      
+      # 四轮差速（滑移转向）速度限制，匹配小车物理能力
+      vx_std: 0.2
+      wz_std: 0.4
+
+      vx_max: 0.5
+      vy_max: 0.0
+      
+      vy_std: 0.01
+      vx_min: -0.2
+      wz_max: 1.0
+      
+      # 温度参数
+      temperature: 0.25
+      motion_model: "DiffDrive"  # 四轮差速底盘，不支持横移
+      reset_period: 1.0 #0.5
+
+      visualize: false
+      publish_optimal_trajectory: false
+      TrajectoryVisualizer:
+        time_step: 5
+        trajectory_step: 25
+      
+      enforce_path_inversion: true
+      max_robot_pose_search_dist: 1.0  # 增加，适应3D路径曲率
+      
+      # 评价器参数 - 优化权重适应3D路径
+      critics: ["ConstraintCritic", "CostCritic", "PathFollowCritic", "GoalCritic", 
+                "PreferForwardCritic", "GoalAngleCritic", "VelocityDeadbandCritic", 
+                "ObstaclesCritic", "PathAngleCritic", "PathAlignCritic"]
+
+      ConstraintCritic:
+        enabled: true
+        cost_power: 1
+        cost_weight: 15.0
+      
+      CostCritic:
+        enabled: false
+        cost_weight: 4.0  # 降低权重，OctoPlanner已处理全局可通行性
+        cost_power: 2
+        collision_cost: 254.0
+        consider_footprint: true
+        critical_cost: 254.0
+        inflation_layer_name: "inflation_layer_local"
+        near_goal_distance: 1.5
+
+      ObstaclesCritic:
+        # 是否启用
+        enabled: true
+        # 代价幂次
+        cost_power: 4
+        # 是否使用 SE2 footprint 碰撞检测
+        consider_footprint: true
+        # 近碰撞区域（collision_margin_distance 内）的惩罚权重
+        critical_weight: 300.0
+        # 一般避障偏好权重（inflation_radius 内），鼓励轨迹远离障碍物
+        repulsion_weight: 20.0
+        # 真实碰撞代价值
+        collision_cost: 250.0
+        # 碰撞临界距离（m），类似 footprint 膨胀
+        collision_margin_distance: 0.3
+        # 接近目标时停止避障偏好项的距离（m），使机器人可平滑收敛到目标
+        near_goal_distance: 1.0
+        # 障碍物周围膨胀半径（m），应与代价图膨胀层一致，Humble only
+        inflation_radius: 1.0
+        # 跨膨胀半径的指数衰减因子，应与代价图膨胀层一致，Humble only
+        cost_scaling_factor: 15.0
+        
+      PathFollowCritic:
+        enabled: true
+        cost_weight: 18.0  # 降低权重，OctoPlanner路径已优化
+        cost_power: 2
+        offset_from_furthest: 8  # 增加前瞻距离，适应3D路径
+        threshold_to_consider: 1.5
+      
+      PathAlignCritic:
+        enabled: true
+        cost_weight: 3.0
+        cost_power: 1
+        forward_point_distance: 0.6
+        threshold_to_consider: 1.5
+
+      PathAngleCritic:
+        enabled: true
+        cost_weight: 6.0  # 降低权重，3D路径角度变化可能较大
+        cost_power: 2
+        forward_preference: true
+        offset_from_furthest: 2
+        threshold_to_consider: 1.0  # 从 0.8 改到 0.4，在 GoalAngleCritic(0.8) 之前退出，避免冲突
+        max_angle_to_furthest: 1.2
+        
+      PreferForwardCritic:
+        enabled: true
+        cost_power: 2
+        cost_weight: 5.0
+        threshold_to_consider: 1.5
+      
+      VelocityDeadbandCritic: 
+        enabled: true
+        cost_weight: 40.0
+        cost_power: 2
+        deadband_velocities: [0.05, 0.1, 0.1]
+        
+      GoalCritic:
+        enabled: true
+        cost_weight: 25.0  # 提高位置收敛权重，确保终点附近能持续朝目标点移动
+        cost_power: 1
+        threshold_to_consider: 2.5  # 增加距离，适应3D导航
+
+      GoalAngleCritic:
+        enabled: true
+        cost_weight: 8.0  # 降低朝向权重，避免朝向已对齐但位置偏 1m 时原地不动
+        cost_power: 1 
+        threshold_to_consider: 0.5  # 进入 goal_checker 位置容差附近后再对齐朝向，避免与 GoalCritic 冲突
+
+# =============================================================================
+# Velocity Smoother Configuration - 适配3D路径
+# =============================================================================
+velocity_smoother:
+  ros__parameters:
+    use_sim_time: true
+    smoothing_frequency: 20.0
+    scale_velocities: false
+    feedback: "OPEN_LOOP" 
+    
+    # 移动速度限制 - 匹配四轮差速小车（不支持横移）
+    max_velocity: [0.5, 0.0, 1.2]  
+    min_velocity: [-0.5, 0.0, -1.2]  
+    
+    # 加速度限制 - 平顺启停
+    max_accel: [1.0, 0.0, 2.5]  
+    max_decel: [-2.0, 0.0, -2.5]  
+    
+    deadband_velocity: [0.05, 0.1, 0.1]
+    velocity_timeout: 0.1
+
+# =============================================================================
+# Local Costmap Configuration - 适配3D环境
+# =============================================================================
+local_costmap:
+  local_costmap:
+    ros__parameters:
+      use_sim_time: true
+      update_frequency: 10.0
+      publish_frequency: 10.0
+      global_frame: odom  # 使用odom（局部规划）
+      robot_base_frame: base_footprint
+      transform_tolerance: 0.5
+      
+      # 地图参数 - 适度增大窗口适应3D环境
+      # 仿真小车尺寸：车身 0.76 x 0.44，车轮半径 0.20/宽 0.24，轮距 ±0.36
+      footprint: "[[-0.6, -0.5], [-0.6, 0.5], [0.6, 0.5], [0.6, -0.5]]"
+      footprint_padding: 0.05
+      resolution: 0.1
+      rolling_window: true
+      width: 12
+      height: 12
+      # 代价图 X 原点相对于宽度的偏移（m）
+      origin_x: -6.0
+      # 代价图 Y 原点相对于高度的偏移（m）
+      origin_y: -6.0
+      
+      track_unknown_space: true
+      
+      # 插件配置 - 使用可通行性层（适配3D）
+      plugins: [ "traversability_layer_local", "inflation_layer_local"]   #"obstacle_layer_local",
+
+      # 障碍物层参数 - 禁用（使用可通行性层）
+      # obstacle_layer_local:
+      #   plugin: "nav2_costmap_2d::ObstacleLayer"
+      #   enabled: false
+      #   observation_sources: scan
+      #   combination_method: 1
+      #   footprint_clearing_enabled: true
+      #   max_obstacle_height: 100.0
+      #   min_obstacle_height: -100.0
+      #   scan:
+      #     topic: /rkbot/scan
+      #     max_obstacle_height: 100.0
+      #     min_obstacle_height: -100.0
+      #     clearing: true
+      #     marking: true
+      #     data_type: "LaserScan"
+      #     raytrace_max_range: 15.0
+      #     raytrace_min_range: 0.0
+      #     obstacle_max_range: 15.0
+      #     obstacle_min_range: 0.0
+      
+      
+      # 可通行性层参数 - 三维地形分析
+      traversability_layer_local:
+        plugin: "traversability_layer::TraversabilityLayer"
+        enabled: true
+        pointcloud_topic: lio/cloud_body_dense
+        base_frame: base_footprint
+        max_obstacle_height: 1.0
+        min_obstacle_height: -1.0
+        transform_tolerance: 0.5
+
+        # 坡度参数 - 适度放宽适应3D导航
+        max_slope_traversable: 55.0  # 最大可通行坡度
+        slope_cost_start: 40.0
+        slope_cost_scale: 2.5
+
+        # 高度差参数 - 按仿真大轮（半径0.23m、直径0.46m、底盘离地约0.29m）放宽
+        # 上台阶与下落分开判定：下落容限允许为上台阶的 2 倍
+        step_height_threshold: 0.5        # 上台阶（邻域地面高于本格）高度差容限(m)
+        step_down_height_threshold: 1.0   # 下落（邻域地面低于本格）高度差容限(m)，超过即致命
+        height_cost_start: 0.28      # 高度差超过此值开始加代价，0.28m内视为可自由通过
+
+        # 致命 cost 阈值
+        lethal_cost_threshold: 254.0
+       
+        # 点云缓冲队列长度
+        cloud_buffer_size: 10
+        # 是否发布坡度可视化点云
+        publish_slope_map: true
+        # 可通行性分析网格分辨率（m）
+        cell_resolution: 0.1
+        # OpenMP 线程数，0=系统默认
+        num_threads: 2
+
+        # 跳帧：每 N+1 帧取1帧计算cost，0=不跳帧
+        # 例: skip_frames=4 → 10hz点云进行2hz计算
+        skip_frames: 1
+         # 体素存活计算次数（次数制，0=仅最新帧）
+        observation_persistence: 5
+
+        # 永久cost记忆开关：3D分析确认过的cost永久保留直到被新观测覆盖
+        persist_cost: true
+
+        # 信任插值地面：插值格子写入低代价(cost=1)而非NO_INFORMATION，
+        # 可覆盖obstacle_layer的2D scan误判
+        trust_interpolated_ground: true
+
+        # 地面填充半径(m)：机器人周围此半径内无地面数据的cell填充为机器人当前站立足底高度
+        # 消除雷达近距离盲区导致的地面断层，填充的cell标记为interpolated
+        # 高度来源：优先使用范围内最近的真实地面高度；找不到则用 base_footprint.z - ground_fill_height
+        ground_fill_radius: 0.5
+        # 当前小车 base_footprint 直接位于地面（odom.z 恒为 0），fallback 偏移应为 0
+        ground_fill_height: 0.0   # base_footprint到地面的高度偏移(m)，仅fallback时使用
+
+        # 地形高度记忆：跨帧平滑并保留历史地面高度，填补点云边缘/近距离盲区，
+        # 避免边界缺测被当成台阶落差
+        terrain_memory: true
+        terrain_memory_alpha: 0.3       # EMA 平滑系数
+        terrain_memory_gate: 0.45       # 与记忆高度偏差超过此值(m)视为异常观测（大轮可接受更大的地形突变）
+        terrain_memory_max_weight: 10.0 # 记忆权重上限
+        max_ground_thickness: 0.30      # 单格地面最大厚度(m)，略大于轮半径，低矮路沿并入地面
+
+        # 性能统计开关：每120秒输出各模块平均耗时
+        enable_perf_log: true
+
+        # 插值参数
+        interp_search_radius: 3
+        min_interp_neighbors: 2
+      
+      
+      # 膨胀层参数 - 适度增加膨胀半径
+      inflation_layer_local:
+        plugin: "nav2_costmap_2d::InflationLayer"
+        enabled: true
+        inflation_radius: 1.0  # 适度降低，OctoPlanner已处理全局障碍
+        cost_scaling_factor: 15.0
+      
+      always_send_full_costmap: true
+
+# =============================================================================
+# Lifecycle Manager Configuration - 3D导航节点列表
+# =============================================================================
+lifecycle_manager:
+  ros__parameters:
+    use_sim_time: true
+    autostart: true
+    node_names: ['controller_server', 'behavior_server', 'bt_navigator', 'velocity_smoother']
+    bond_timeout_ms: 10000
+
+# =============================================================================
+# BT Navigator Configuration - 使用 3D 行为树
+# =============================================================================
+bt_navigator:
+  ros__parameters:
+    use_sim_time: true
+    global_frame: map
+    robot_base_frame: base_footprint
+    bt_loop_duration: 100              # ms
+    default_server_timeout: 20000      # ms（20 s），goal 接受/取消等待
+    wait_for_service_timeout: 10000    # ms（10 s），等待 action/service 就绪
+    
+    # 行为树配置 - OctoPlanner适配器提供ComputePathToPose接口
+    default_nav_to_pose_bt_xml: "/home/ywj/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/navigate_to_pose_w_replanning_and_recovery_3d.xml"
+    default_nav_through_poses_bt_xml: "/home/ywj/dog_slam/LIO-SAM_MID360_ROS2_PKG/ros2/src/nav2_dog_slam/config/navigate_through_poses_w_replanning_and_recovery_3d.xml"
+    
+    # Groot监控
+    enable_groot_monitoring: false
+    groot_zmq_publisher_port: 1666
+    groot_zmq_server_port: 1667
+    
+    # 插件库
+    plugin_lib_names: 
+      - nav2_compute_path_to_pose_action_bt_node
+      - nav2_compute_path_through_poses_action_bt_node
+      - nav2_smooth_path_action_bt_node
+      - nav2_follow_path_action_bt_node
+      - nav2_spin_action_bt_node
+      - nav2_wait_action_bt_node
+      - nav2_assisted_teleop_action_bt_node
+      - nav2_back_up_action_bt_node
+      - nav2_drive_on_heading_bt_node
+      - nav2_clear_costmap_service_bt_node
+      - nav2_is_stuck_condition_bt_node
+      - nav2_goal_reached_condition_bt_node
+      - nav2_goal_updated_condition_bt_node
+      - nav2_globally_updated_goal_condition_bt_node
+      - nav2_is_path_valid_condition_bt_node
+      - nav2_initial_pose_received_condition_bt_node
+      - nav2_reinitialize_global_localization_service_bt_node
+      - nav2_rate_controller_bt_node
+      - nav2_distance_controller_bt_node
+      - nav2_speed_controller_bt_node
+      - nav2_truncate_path_action_bt_node
+      - nav2_truncate_path_local_action_bt_node
+      - nav2_goal_updater_node_bt_node
+      - nav2_recovery_node_bt_node
+      - nav2_pipeline_sequence_bt_node
+      - nav2_round_robin_node_bt_node
+      - nav2_transform_available_condition_bt_node
+      - nav2_time_expired_condition_bt_node
+      - nav2_path_expiring_timer_condition
+      - nav2_distance_traveled_condition_bt_node
+      - nav2_single_trigger_bt_node
+      - nav2_goal_updated_controller_bt_node
+      - nav2_is_battery_low_condition_bt_node
+      - nav2_navigate_through_poses_action_bt_node
+      - nav2_navigate_to_pose_action_bt_node
+      - nav2_remove_passed_goals_action_bt_node
+      - nav2_planner_selector_bt_node
+      - nav2_controller_selector_bt_node
+      - nav2_goal_checker_selector_bt_node
+      - nav2_controller_cancel_bt_node
+      - nav2_path_longer_on_approach_bt_node
+      - nav2_wait_cancel_bt_node
+      - nav2_spin_cancel_bt_node
+      - nav2_back_up_cancel_bt_node
+      - nav2_assisted_teleop_cancel_bt_node
+      - nav2_drive_on_heading_cancel_bt_node
+      - nav2_is_battery_charging_condition_bt_node
+      - nav2_progress_checker_selector_bt_node
+
+# =============================================================================
+# Behavior Server Configuration - 恢复行为
+# =============================================================================
+behavior_server:
+  ros__parameters:
+    use_sim_time: true
+    
+    behavior_plugins: ["spin", "backup", "drive_on_heading", "wait"]
+    footprint_topic: "local_costmap/published_footprint"
+    cycle_frequency: 20.0
+    robot_base_frame: "base_footprint"
+    local_frame: "odom"
+    global_frame: "map"
+    transform_tolerance: 0.5
+    simulate_ahead_time: 0.0
+    
+    collision_checker:
+      costmap_admissible_threshold: 1.0
+    
+    # 旋转行为
+    spin:
+      plugin: "nav2_behaviors/Spin"
+      spin_dist: 1.57
+      max_rotational_vel: 1.0
+      min_rotational_vel: 0.5
+      rotational_acc_lim: 5.0
+      
+    # 后退行为
+    backup:
+      plugin: "nav2_behaviors/BackUp"
+      backup_dist: 0.5
+      backup_speed: 0.15
+      acceleration_limit: 1.5
+      deceleration_limit: -2.0
+      minimum_speed: 0.1
+      
+    # 方向驱动行为
+    drive_on_heading:
+      plugin: "nav2_behaviors/DriveOnHeading"
+      min_dist: 0.2
+      max_dist: 0.8
+      max_speed: 0.5
+      min_speed: 0.11
+      min_theta_error: 0.1
+      max_theta_error: 0.3
+      speed_theta_error_scale: 0.3
+      simulation_duration: 0.0
+      rotate_to_heading: false
+      
+    # 等待行为
+    wait:
+      plugin: "nav2_behaviors/Wait"
+      wait_duration: 2.0

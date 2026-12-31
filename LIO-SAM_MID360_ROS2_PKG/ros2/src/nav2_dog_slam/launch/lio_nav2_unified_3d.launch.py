@@ -141,6 +141,23 @@ LIO_TOPIC_CONFIGS = {
 }
 
 
+# 仿真（gazebo/gazebo_gt）默认使用 _sim 配置，避免改动实机 nav2_params_3d.yaml
+NAV2_DEFAULT_PARAMS_3D_SIM_FILE = os.path.join(NAV2_BASE_CODE_PATH, 'config', 'nav2_params_3d_sim.yaml')
+IS_SIM = str(SLAM_ALGORITHM).endswith('gazebo') or str(SLAM_ALGORITHM) == 'gazebo_gt'
+NAV2_DEFAULT_PARAMS_3D_ACTIVE_FILE = (
+    NAV2_DEFAULT_PARAMS_3D_SIM_FILE if IS_SIM else NAV2_DEFAULT_PARAMS_3D_FILE)
+
+# 一键启动 Gazebo 仿真环境（sim:=true）时的默认资源；sim 默认 false，不影响实机运行
+SIM_DEFAULT_WORLD_FILE = os.environ.get(
+    'DOG_SLAM_SIM_WORLD_FILE',
+    os.path.expanduser('~/git/xtd2_ws/XTDrone2_ego_planner/rkdrone_gz_sim/worlds/park_livo.sdf'))
+SIM_DEFAULT_WORLD_RESOURCE_PATH = os.path.dirname(SIM_DEFAULT_WORLD_FILE)
+SIM_DEFAULT_GRID_MAP_FILE = os.path.expanduser(os.environ.get(
+    'DOG_SLAM_SIM_GRID_MAP_FILE', '~/slam_data/grid_map/park_livo/park_livo.yaml'))
+SIM_DEFAULT_POINT_CLOUD_MAP = os.path.expanduser(os.environ.get(
+    'DOG_SLAM_SIM_POINT_CLOUD_MAP', '~/slam_data/3d_map/park_livo_down10.pcd'))
+
+
 def generate_launch_description():
     ns = LaunchConfiguration('ns', default=DEFAULT_NAMESPACE)
     
@@ -168,6 +185,44 @@ def generate_launch_description():
         description='Use simulation (Gazebo) clock')
     map_file = LaunchConfiguration('map_file')
     nav2_params_file = LaunchConfiguration('nav2_params_file')
+
+    # 一键仿真：sim:=true 时同时拉起 Gazebo 世界 + 机器人 + gz_bridge + RViz + 真值 TF
+    # （复用 livox_gazebo_garden/livox_garden.launch.py，内部已定时 spawn 与启动可视化）
+    # 仿真需配合环境变量 SLAM_ALGORITHM=gazebo_gt 使用，例如：
+    #   SLAM_ALGORITHM=gazebo_gt ros2 launch nav2_dog_slam lio_nav2_unified_3d.launch.py sim:=true
+    sim = LaunchConfiguration('sim')
+    declare_sim_cmd = DeclareLaunchArgument(
+        'sim',
+        default_value='false',
+        description='为 true 时同时启动 Gazebo 仿真环境（世界/机器人/bridge/RViz）；实机保持 false')
+    declare_world_file_cmd = DeclareLaunchArgument(
+        'world_file',
+        default_value=SIM_DEFAULT_WORLD_FILE,
+        description='sim:=true 时使用的 Gazebo 世界文件（支持绝对路径）')
+    declare_world_resource_path_cmd = DeclareLaunchArgument(
+        'world_resource_path',
+        default_value=SIM_DEFAULT_WORLD_RESOURCE_PATH,
+        description='sim:=true 时的 Gazebo 资源目录')
+    declare_sim_truth_pose_cmd = DeclareLaunchArgument(
+        'sim_truth_pose',
+        default_value='true',
+        description='真实值位姿桥：odom->base_footprint、map->odom、/pcl_pose（仅仿真用）')
+    map_3d_file = LaunchConfiguration('map_3d_file')
+    declare_map_3d_file_cmd = DeclareLaunchArgument(
+        'map_3d_file',
+        default_value=PythonExpression([
+            "'", SIM_DEFAULT_POINT_CLOUD_MAP, "' if '", sim, "' == 'true' else '", POINT_CLOUD_MAP_PATH, "'"]),
+        description='3D 点云地图（OctoPlanner input_pcd），sim:=true 时默认用 park_livo 点云')
+
+    sim_world_launch = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource([os.path.join(
+            get_package_share_directory('livox_gazebo_garden'), 'launch', 'livox_garden.launch.py')]),
+        launch_arguments={
+            'world_file': LaunchConfiguration('world_file'),
+            'world_resource_path': LaunchConfiguration('world_resource_path'),
+            'truth_pose': LaunchConfiguration('sim_truth_pose'),
+        }.items(),
+        condition=IfCondition(sim))
     
     # 定义launch目录路径
     bringup_dir = get_package_share_directory('nav2_dog_slam')
@@ -175,12 +230,13 @@ def generate_launch_description():
 
     declare_map_file_cmd = DeclareLaunchArgument(
         'map_file',
-        default_value=NAV2_DEFAULT_MAP_FILE,
+        default_value=PythonExpression([
+            "'", SIM_DEFAULT_GRID_MAP_FILE, "' if '", sim, "' == 'true' else '", NAV2_DEFAULT_MAP_FILE, "'"]),
         description='Full path to map file to load')
     
     declare_nav2_params_file_cmd = DeclareLaunchArgument(
         'nav2_params_file',
-        default_value=NAV2_DEFAULT_PARAMS_3D_FILE,
+        default_value=NAV2_DEFAULT_PARAMS_3D_ACTIVE_FILE,
         description='Full path to the Nav2 3D parameters file')
 
     # declare_localization_cmd = DeclareLaunchArgument(
@@ -216,7 +272,7 @@ def generate_launch_description():
     lio_config = LIO_TOPIC_CONFIGS.get(SLAM_ALGORITHM, LIO_TOPIC_CONFIGS['super_lio'])
     lio_cloud_topic = lio_config['pointcloud_topic']
     ns_pointcloud_topic = PythonExpression([
-        f"'{lio_cloud_topic}' if '", ns,
+        f"str('/{lio_cloud_topic}') if '", ns,
         f"' == '' else str('/", ns, f"/{lio_cloud_topic}')"
     ])
     
@@ -624,7 +680,7 @@ def generate_launch_description():
             'odom_frame': ns_odom_frame,
             'base_frame': ns_base_footprint_frame,
             'scan_topic': ns_scan_topic,
-            'pointcloud_topic': lio_config['pointcloud_topic'],
+            'pointcloud_topic': ns_pointcloud_topic,
             'odom_topic': 'lio/robo/odom' if SLAM_ALGORITHM.startswith('super_lio') else lio_config['odom_topic'],
             'nav_through_poses_bt_xml': nav_through_poses_bt_xml,
             'map_topic': ns_map_topic,
@@ -642,7 +698,7 @@ def generate_launch_description():
         parameters=[
             OCTOPLANNER_PARAMS_FILE,
             {
-                "input_pcd": POINT_CLOUD_MAP_PATH,
+                "input_pcd": map_3d_file,
                 "frame_id": ns_map_frame,
                 "robot_base_frame": ns_base_footprint_frame,
                 "map_frame": ns_map_frame,
@@ -849,6 +905,13 @@ def generate_launch_description():
     launch_actions = [
         # declare_namespace_cmd,
         declare_use_sim_time_cmd,
+        # 0. 一键仿真参数与仿真世界（放在 PushRosNamespace 之前，避免被命名空间影响）
+        declare_sim_cmd,
+        declare_world_file_cmd,
+        declare_world_resource_path_cmd,
+        declare_sim_truth_pose_cmd,
+        declare_map_3d_file_cmd,
+        sim_world_launch,
         PushRosNamespace(ns),
         # 1. 声明所有启动参数
         declare_map_file_cmd,

@@ -135,6 +135,33 @@ MANUAL_BUILD_MAP=true BUILD_TOOL=slam_toolbox SLAM_ALGORITHM=super_lio_gazebo ro
 SLAM_ALGORITHM=super_lio_gazebo ros2 launch nav2_dog_slam lio_nav2_unified.launch.py
 
 
+# ===== 本地 park_livo 仿真 + 3D 导航（一条命令启动整套仿真）=====
+#   sim:=true 时本 launch 自动拉起 gz sim(park_livo) + 机器狗 spawn + 真值 odom 桥 + gz_bridge + rviz2，
+#   之后启动 3D 导航（octo_planner + bt_navigator + controller_server）。sim 默认 false，不影响实机。
+#   DOG_SLAM_NAMESPACE=            本机 profile 默认 rkbot，仿真是根命名空间
+#   DOG_SLAM_POINT_CLOUD_MAP=      3D 规划用的 pcd（OctoPlanner）
+#   map_file:=                     仅 map_server/RViz 显示的 2D 栅格图（由同一 pcd 投影生成）
+#   可选覆盖：world_file:=... world_resource_path:=... sim_truth_pose:=false map_3d_file:=...
+SLAM_ALGORITHM=gazebo_gt MANUAL_BUILD_MAP=False DOG_SLAM_NAMESPACE= \
+DOG_SLAM_POINT_CLOUD_MAP=/home/ywj/slam_data/3d_map/park_livo_down10.pcd \
+ros2 launch nav2_dog_slam lio_nav2_unified_3d.launch.py sim:=true \
+  map_file:=/home/ywj/slam_data/grid_map/park_livo/park_livo.yaml
+
+# 2D 版本一条命令（super_lio_gazebo + amcl，后续另起建图/定位流程）
+SLAM_ALGORITHM=super_lio_gazebo DOG_SLAM_NAMESPACE= \
+ros2 launch nav2_dog_slam lio_nav2_unified.launch.py sim:=true
+
+# 仿真起来后，另开终端下发 3D 导航目标（3D 路径由 OctoPlanner 提供，走 NavigateToPose action）
+ros2 action send_goal /navigate_to_pose nav2_msgs/action/NavigateToPose "{pose: {header: {frame_id: map}, pose: {position: {x: 4.0, y: 0.0, z: 0.0}, orientation: {w: 1.0}}}}"
+
+# 备注：
+# - 仿真 /odom 由 gz OdometryPublisher 发布世界真值，轮式里程计在 /odom_wheel
+# - 2D 栅格图：由 park_livo_down10.pcd 按 0.1m 投影生成，产物 ~/slam_data/grid_map/park_livo/（park_livo.pgm + park_livo.yaml）
+# - 3D 导航无 planner_server/global_costmap，ComputePathToPose 由 octo_planner_rviz_node 提供
+# - 仿真专用 nav2 参数：nav2_params_3d_sim.yaml（实机仍用 nav2_params_3d.yaml）
+# - 后台启动：nohup setsid env ... ros2 launch ... sim:=true > /tmp/sim3d.log 2>&1 &
+# - 重启前清理：pkill -9 -f "gz sim|ros2 launch|lib/nav2_|opt/ros" ; rm -f /dev/shm/fastrtps_*
+
 
 # 手动控制
 ros2 run teleop_twist_keyboard teleop_twist_keyboard 

@@ -40,13 +40,25 @@ struct GroundCell
   float ground_z = 0.0f;
   bool has_ground = false;
   bool is_interpolated = false;
+  bool from_memory = false;  // 当前帧未观测到真实地面，高度来自地形记忆
   float height_diff = 0.0f;
+  float height_diff_up = 0.0f;    // 邻域地面比本格高出的最大值（上台阶）
+  float height_diff_down = 0.0f;  // 邻域地面比本格低下的最大值（下落）
   float slope_x = 0.0f;
   float slope_y = 0.0f;
   float slope_magnitude = 0.0f;
   float obstacle_ratio = 0.0f;
   float max_obstacle_z = 0.0f;
   float min_obstacle_z = 0.0f;
+};
+
+// 地形高度记忆（持久化，随滚动窗口平移）：跨帧平滑并保留历史地面高度，
+// 用于填补点云覆盖边缘/盲区，避免边缘缺测被当成落差
+struct TerrainMemoryCell
+{
+  float ground_z = 0.0f;
+  float weight = 0.0f;      // 0 = 从未记忆
+  uint8_t conflicts = 0;    // 连续与记忆高度冲突的观测次数
 };
 
 struct IncrementalRay
@@ -93,6 +105,8 @@ private:
   void tickVoxelGrid();  // 次数制衰减（替代 decayVoxelGrid）
   void shiftPersistentCostMap(int shift_x, int shift_y);
   void extractGroundInCache();
+  void updateTerrainMemory();  // 更新地形高度记忆并回填到 ground_map_
+  void shiftTerrainMemory(int shift_x, int shift_y);
   void fillGroundNearRobot();  // 填充机器人周围地面，补偿雷达盲区
   void interpolateGround();
   void computeGroundSlope();
@@ -122,6 +136,7 @@ private:
   double max_slope_traversable_;
   double slope_cost_start_;
   double step_height_threshold_;
+  double step_down_height_threshold_;  // 下落（step down）容限，通常为 step_height_threshold 的 2 倍
   double height_cost_start_;
   double slope_cost_scale_;
   double height_cost_scale_;
@@ -150,6 +165,11 @@ private:
   double transform_tolerance_;          // TF 查找容差（秒），应对 fast_tf 模式
   double ground_fill_radius_;           // 地面填充半径（m）：机器人周围填充地面补偿盲区
   double ground_fill_height_;           // base_footprint 到地面的高度偏移（m），fallback用
+  bool terrain_memory_;                 // 地形高度记忆开关
+  double terrain_memory_alpha_;         // 地形记忆平滑系数 EMA
+  double terrain_memory_gate_;          // 与记忆高度偏差超过此值视为异常观测（m）
+  double terrain_memory_max_weight_;    // 记忆权重上限
+  double max_ground_thickness_;         // 单格地面最大厚度（m），防止障碍/噪点被并入地面
 
   // 性能统计（每30秒输出各模块平均耗时）
   rclcpp::Time last_perf_log_{0, 0, RCL_ROS_TIME};
@@ -188,6 +208,10 @@ private:
   // 永久 cost 记忆
   std::vector<PersistentCostCell> persistent_cost_map_;
   std::vector<PersistentCostCell> persistent_cost_backbuffer_;  // shift用双缓冲
+
+  // 地形高度记忆
+  std::vector<TerrainMemoryCell> terrain_memory_grid_;
+  std::vector<TerrainMemoryCell> terrain_memory_backbuffer_;
 
   unsigned int costmap_size_x_ = 0;  // costmap 原始 x 大小
   unsigned int costmap_size_y_ = 0;  // costmap 原始 y 大小

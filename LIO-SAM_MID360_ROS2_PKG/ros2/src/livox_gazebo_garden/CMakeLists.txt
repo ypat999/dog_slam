@@ -90,10 +90,34 @@ target_link_libraries(livox_garden_cpu_lidar
   gz-sim7::gz-sim7 gz-sensors7::gz-sensors7 gz-transport12::gz-transport12 gz-msgs9::gz-msgs9 gz-math7::gz-math7
 )
 
+add_library(rc_truck_controller SHARED
+  src/rc_truck_controller.cpp
+)
+
+target_include_directories(rc_truck_controller PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include>
+  ${GZ_INCLUDE_DIRS}
+)
+
+target_link_libraries(rc_truck_controller
+  gz-sim7::gz-sim7 gz-transport12::gz-transport12 gz-msgs9::gz-msgs9 gz-math7::gz-math7
+)
+
 install(TARGETS
   livox_garden_gpu_laser
   livox_garden_cpu_lidar
+  rc_truck_controller
   LIBRARY DESTINATION lib
+)
+
+# livox_garden.launch.py 将 GZ_SIM_SYSTEM_PLUGIN_PATH 指向 share/<pkg>/lib，这里再安装一份
+install(TARGETS rc_truck_controller
+  LIBRARY DESTINATION share/${PROJECT_NAME}/lib
+)
+
+ament_environment_hooks(
+  "${CMAKE_CURRENT_SOURCE_DIR}/env-hooks/livox_gazebo_garden.dsv"
 )
 
 install(DIRECTORY include/
@@ -117,6 +141,7 @@ endif()
 ament_export_libraries(
   livox_garden_gpu_laser
   livox_garden_cpu_lidar
+  rc_truck_controller
 )
 
 ament_export_dependencies(

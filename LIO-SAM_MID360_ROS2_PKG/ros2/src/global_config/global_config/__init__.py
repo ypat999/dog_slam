@@ -413,7 +413,8 @@ selected_config = {
 }
 
 # ========== 导出LIO-SAM配置参数 ==========
-DEFAULT_NAMESPACE = selected_config['DEFAULT_NAMESPACE']
+# 允许用环境变量覆盖主机 profile 的 namespace（如本地 Gazebo 仿真需根命名空间：DOG_SLAM_NAMESPACE=）
+DEFAULT_NAMESPACE = os.environ.get('DOG_SLAM_NAMESPACE', selected_config['DEFAULT_NAMESPACE'])
 ONLINE_LIDAR = selected_config['ONLINE_LIDAR']
 LIO_SAM_BASE_CODE_PATH = selected_config['LIO_SAM_BASE_CODE_PATH']
 DEFAULT_BAG_PATH = selected_config['DEFAULT_BAG_PATH']
@@ -462,7 +463,7 @@ SC_PGO_SAVE_DIRECTORY = selected_config['SC_PGO_SAVE_DIRECTORY']
 
 # ========== 导出OctoPlanner配置参数 ==========
 OCTOPLANNER_BASE_CODE_PATH = selected_config['OCTOPLANNER_BASE_CODE_PATH']
-POINT_CLOUD_MAP_PATH = selected_config['POINT_CLOUD_MAP_PATH']
+POINT_CLOUD_MAP_PATH = os.environ.get('DOG_SLAM_POINT_CLOUD_MAP', selected_config['POINT_CLOUD_MAP_PATH'])
 OCTOPLANNER_PCD_FILE_PATH = POINT_CLOUD_MAP_PATH  # 兼容性：保持原有变量名
 OCTOPLANNER_PARAMS_FILE = selected_config['OCTOPLANNER_PARAMS_FILE']
 
@@ -489,7 +490,16 @@ GOAL_POSE_SERVICE = '/goal_pose'
 # ========== Nav2参数文件自动更新 ==========
 def update_nav2_params():
     """自动更新nav2_params.yaml中的配置"""
-    for nav2_params_path in [NAV2_DEFAULT_PARAMS_FILE, NAV2_DEFAULT_PARAMS_3D_FILE]:
+    # 仿真（gazebo/gazebo_gt）只更新 _sim 配置，避免改动实机 nav2_params_3d.yaml
+    is_sim = str(SLAM_ALGORITHM).endswith('gazebo') or str(SLAM_ALGORITHM) == 'gazebo_gt'
+    sim_3d_params = os.path.join(
+        os.path.dirname(NAV2_DEFAULT_PARAMS_3D_FILE), 'nav2_params_3d_sim.yaml')
+    params_paths = [NAV2_DEFAULT_PARAMS_FILE]
+    if is_sim and os.path.exists(sim_3d_params):
+        params_paths.append(sim_3d_params)
+    else:
+        params_paths.append(NAV2_DEFAULT_PARAMS_3D_FILE)
+    for nav2_params_path in params_paths:
         if not os.path.exists(nav2_params_path):
             continue
         # 根据文件名选择使用2D还是3D的行为树

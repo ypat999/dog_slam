@@ -121,6 +121,14 @@ LIO_TOPIC_CONFIGS = {
     },
 }
 
+# 一键启动 Gazebo 仿真环境（sim:=true）时的默认资源；sim 默认 false，不影响实机运行
+SIM_DEFAULT_WORLD_FILE = os.environ.get(
+    'DOG_SLAM_SIM_WORLD_FILE',
+    os.path.expanduser('~/git/xtd2_ws/XTDrone2_ego_planner/rkdrone_gz_sim/worlds/park_livo.sdf'))
+SIM_DEFAULT_WORLD_RESOURCE_PATH = os.path.dirname(SIM_DEFAULT_WORLD_FILE)
+SIM_DEFAULT_GRID_MAP_FILE = os.path.expanduser(os.environ.get(
+    'DOG_SLAM_SIM_GRID_MAP_FILE', '~/slam_data/grid_map/park_livo/park_livo.yaml'))
+
 
 def generate_launch_description():
     ns = LaunchConfiguration('ns', default=DEFAULT_NAMESPACE)
@@ -143,6 +151,38 @@ def generate_launch_description():
         description='Use simulation (Gazebo) clock')
     map_file = LaunchConfiguration('map_file')
     nav2_params_file = LaunchConfiguration('nav2_params_file')
+
+    # 一键仿真：sim:=true 时同时拉起 Gazebo 世界 + 机器人 + gz_bridge + RViz + 真值 TF
+    # （复用 livox_gazebo_garden/livox_garden.launch.py，内部已定时 spawn 与启动可视化）
+    # 2D 仿真建议配合环境变量 SLAM_ALGORITHM=super_lio_gazebo 使用，例如：
+    #   SLAM_ALGORITHM=super_lio_gazebo ros2 launch nav2_dog_slam lio_nav2_unified.launch.py sim:=true
+    sim = LaunchConfiguration('sim')
+    declare_sim_cmd = DeclareLaunchArgument(
+        'sim',
+        default_value='false',
+        description='为 true 时同时启动 Gazebo 仿真环境（世界/机器人/bridge/RViz）；实机保持 false')
+    declare_world_file_cmd = DeclareLaunchArgument(
+        'world_file',
+        default_value=SIM_DEFAULT_WORLD_FILE,
+        description='sim:=true 时使用的 Gazebo 世界文件（支持绝对路径）')
+    declare_world_resource_path_cmd = DeclareLaunchArgument(
+        'world_resource_path',
+        default_value=SIM_DEFAULT_WORLD_RESOURCE_PATH,
+        description='sim:=true 时的 Gazebo 资源目录')
+    declare_sim_truth_pose_cmd = DeclareLaunchArgument(
+        'sim_truth_pose',
+        default_value='true',
+        description='是否为仿真启用 Gazebo 真值位姿桥（odom->base_footprint、map->odom、/pcl_pose）')
+
+    sim_world_launch = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource([os.path.join(
+            get_package_share_directory('livox_gazebo_garden'), 'launch', 'livox_garden.launch.py')]),
+        launch_arguments={
+            'world_file': LaunchConfiguration('world_file'),
+            'world_resource_path': LaunchConfiguration('world_resource_path'),
+            'truth_pose': LaunchConfiguration('sim_truth_pose'),
+        }.items(),
+        condition=IfCondition(sim))
     
     # 定义launch目录路径
     bringup_dir = get_package_share_directory('nav2_dog_slam')
@@ -150,7 +190,8 @@ def generate_launch_description():
 
     declare_map_file_cmd = DeclareLaunchArgument(
         'map_file',
-        default_value=NAV2_DEFAULT_MAP_FILE,
+        default_value=PythonExpression([
+            "'", SIM_DEFAULT_GRID_MAP_FILE, "' if '", sim, "' == 'true' else '", NAV2_DEFAULT_MAP_FILE, "'"]),
         description='Full path to map file to load')
     
     declare_nav2_params_file_cmd = DeclareLaunchArgument(
@@ -748,6 +789,12 @@ def generate_launch_description():
     launch_actions = [
         # declare_namespace_cmd,
         declare_use_sim_time_cmd,
+        # 0. 一键仿真参数与仿真世界（放在 PushRosNamespace 之前，避免被命名空间影响）
+        declare_sim_cmd,
+        declare_world_file_cmd,
+        declare_world_resource_path_cmd,
+        declare_sim_truth_pose_cmd,
+        sim_world_launch,
         PushRosNamespace(ns),
         # 1. 声明所有启动参数
         declare_map_file_cmd,

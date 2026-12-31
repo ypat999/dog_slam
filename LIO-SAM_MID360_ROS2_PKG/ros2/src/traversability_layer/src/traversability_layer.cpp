@@ -37,6 +37,7 @@ void TraversabilityLayer::onInitialize()
   declareParameter("max_slope_traversable", rclcpp::ParameterValue(45.0));
   declareParameter("slope_cost_start", rclcpp::ParameterValue(15.0));
   declareParameter("step_height_threshold", rclcpp::ParameterValue(0.15));
+  declareParameter("step_down_height_threshold", rclcpp::ParameterValue(0.0));
   declareParameter("height_cost_start", rclcpp::ParameterValue(0.0));
   declareParameter("slope_cost_scale", rclcpp::ParameterValue(5.0));
   declareParameter("height_cost_scale", rclcpp::ParameterValue(10.0));
@@ -61,6 +62,11 @@ void TraversabilityLayer::onInitialize()
   declareParameter("transform_tolerance", rclcpp::ParameterValue(0.3));
   declareParameter("ground_fill_radius", rclcpp::ParameterValue(0.5));
   declareParameter("ground_fill_height", rclcpp::ParameterValue(0.3));
+  declareParameter("terrain_memory", rclcpp::ParameterValue(true));
+  declareParameter("terrain_memory_alpha", rclcpp::ParameterValue(0.3));
+  declareParameter("terrain_memory_gate", rclcpp::ParameterValue(0.2));
+  declareParameter("terrain_memory_max_weight", rclcpp::ParameterValue(10.0));
+  declareParameter("max_ground_thickness", rclcpp::ParameterValue(0.2));
 
   node->get_parameter(name_ + ".enabled", enabled_);
   node->get_parameter(name_ + ".pointcloud_topic", pointcloud_topic_);
@@ -71,6 +77,7 @@ void TraversabilityLayer::onInitialize()
   node->get_parameter(name_ + ".max_slope_traversable", max_slope_traversable_);
   node->get_parameter(name_ + ".slope_cost_start", slope_cost_start_);
   node->get_parameter(name_ + ".step_height_threshold", step_height_threshold_);
+  node->get_parameter(name_ + ".step_down_height_threshold", step_down_height_threshold_);
   node->get_parameter(name_ + ".height_cost_start", height_cost_start_);
   node->get_parameter(name_ + ".slope_cost_scale", slope_cost_scale_);
   node->get_parameter(name_ + ".height_cost_scale", height_cost_scale_);
@@ -95,6 +102,11 @@ void TraversabilityLayer::onInitialize()
   node->get_parameter(name_ + ".transform_tolerance", transform_tolerance_);
   node->get_parameter(name_ + ".ground_fill_radius", ground_fill_radius_);
   node->get_parameter(name_ + ".ground_fill_height", ground_fill_height_);
+  node->get_parameter(name_ + ".terrain_memory", terrain_memory_);
+  node->get_parameter(name_ + ".terrain_memory_alpha", terrain_memory_alpha_);
+  node->get_parameter(name_ + ".terrain_memory_gate", terrain_memory_gate_);
+  node->get_parameter(name_ + ".terrain_memory_max_weight", terrain_memory_max_weight_);
+  node->get_parameter(name_ + ".max_ground_thickness", max_ground_thickness_);
 
   if (num_threads_ > 0) {
     omp_set_num_threads(num_threads_);
@@ -107,6 +119,14 @@ void TraversabilityLayer::onInitialize()
   max_slope_traversable_ = max_slope_traversable_ * M_PI / 180.0;
   slope_cost_start_ = slope_cost_start_ * M_PI / 180.0;
 
+  // 下落（step down）容限：未显式配置时默认取上台阶阈值的 2 倍
+  if (step_down_height_threshold_ <= 0.0) {
+    step_down_height_threshold_ = 2.0 * step_height_threshold_;
+  }
+  if (step_down_height_threshold_ < step_height_threshold_) {
+    step_down_height_threshold_ = step_height_threshold_;
+  }
+
   if (cell_resolution_ <= 0.0) {
     nav2_costmap_2d::Costmap2D * master_grid = layered_costmap_->getCostmap();
     cell_resolution_ = master_grid->getResolution();
@@ -114,12 +134,12 @@ void TraversabilityLayer::onInitialize()
 
   RCLCPP_INFO(
     node->get_logger(),
-    "TraversabilityLayer(v3d): step_height=%.3f, max_slope=%.1fdeg, slope_start=%.1fdeg, "
+    "TraversabilityLayer(v3d): step_height=%.3f, step_down=%.3f, max_slope=%.1fdeg, slope_start=%.1fdeg, "
     "topic=%s, sensor_frame=%s, base_frame=%s, cell_res=%.3f, voxel_z_res=%.3f, z_range=[%.1f,%.1f], "
     "ground_hit_thr=%d, free_space_thr=%d, free_space_win=%d, "
     "interp_radius=%d, min_interp=%d, obstacle_ratio_thr=%.2f, obstacle_hit_thr=%d, num_threads=%d, "
     "obs_persistence=%d(ticks), skip_frames=%d, persist_cost=%d, trust_interp=%d",
-    step_height_threshold_, max_slope_traversable_ * 180.0 / M_PI,
+    step_height_threshold_, step_down_height_threshold_, max_slope_traversable_ * 180.0 / M_PI,
     slope_cost_start_ * 180.0 / M_PI, pointcloud_topic_.c_str(),
     sensor_frame_.c_str(), base_frame_.c_str(),
     cell_resolution_, voxel_z_resolution_, min_obstacle_height_, max_obstacle_height_,
@@ -184,6 +204,10 @@ void TraversabilityLayer::matchSize()
     half_margin_, half_margin_ * cell_resolution_);
 
   ground_map_.assign(ground_size_x_ * ground_size_y_, GroundCell{});
+
+  // 地形高度记忆（始终分配，随滚动窗口平移）
+  terrain_memory_grid_.assign(ground_size_x_ * ground_size_y_, TerrainMemoryCell{});
+  terrain_memory_backbuffer_.clear();
 
   // 永久 cost 记忆
   if (persist_cost_) {
@@ -410,6 +434,7 @@ void TraversabilityLayer::pointCloudCallback(const sensor_msgs::msg::PointCloud2
   if (do_compute) {
     // 在缓存中计算 ground map 和 cost（先计算，再衰减）
     extractGroundInCache();
+    updateTerrainMemory();  // 融合地形高度记忆，并回填当前帧缺测的格子
     fillGroundNearRobot();  // 填充机器人周围地面，消除盲区断层
     auto perf_t3 = std::chrono::high_resolution_clock::now();
     interpolateGround();
@@ -523,6 +548,36 @@ void TraversabilityLayer::shiftGroundMap(int shift_x, int shift_y)
     }
   }
   ground_map_.swap(ground_map_backbuffer_);
+}
+
+void TraversabilityLayer::shiftTerrainMemory(int shift_x, int shift_y)
+{
+  if (shift_x == 0 && shift_y == 0) return;
+
+  size_t total_cells = ground_size_x_ * ground_size_y_;
+  if (terrain_memory_backbuffer_.size() != total_cells) {
+    terrain_memory_backbuffer_.assign(total_cells, TerrainMemoryCell{});
+  } else {
+    std::fill(terrain_memory_backbuffer_.begin(), terrain_memory_backbuffer_.end(),
+              TerrainMemoryCell{});
+  }
+
+#pragma omp parallel for collapse(2) schedule(static)
+  for (int ny = 0; ny < static_cast<int>(ground_size_y_); ny++) {
+    for (int nx = 0; nx < static_cast<int>(ground_size_x_); nx++) {
+      int old_x = nx - shift_x;
+      int old_y = ny - shift_y;
+      if (old_x < 0 || old_x >= static_cast<int>(ground_size_x_) ||
+          old_y < 0 || old_y >= static_cast<int>(ground_size_y_))
+      {
+        continue;
+      }
+      size_t new_idx = static_cast<size_t>(ny) * ground_size_x_ + static_cast<size_t>(nx);
+      size_t old_idx = static_cast<size_t>(old_y) * ground_size_x_ + static_cast<size_t>(old_x);
+      terrain_memory_backbuffer_[new_idx] = terrain_memory_grid_[old_idx];
+    }
+  }
+  terrain_memory_grid_.swap(terrain_memory_backbuffer_);
 }
 
 void TraversabilityLayer::expandVoxelGridZ(double new_z_lo, double new_z_hi)
@@ -690,6 +745,7 @@ void TraversabilityLayer::updateVoxelGrid(
     // 移位 ground_map_ 和 persistent_cost_map_，使其与新 voxel_ox_ 对齐
     if (init_shift_x != 0 || init_shift_y != 0) {
       shiftGroundMap(init_shift_x, init_shift_y);
+      shiftTerrainMemory(init_shift_x, init_shift_y);
       if (persist_cost_) {
         shiftPersistentCostMap(init_shift_x, init_shift_y);
       }
@@ -984,7 +1040,9 @@ void TraversabilityLayer::extractGroundInCache()
 
       if (ground_iz >= 0) {
         int ground_top_iz = ground_iz;
-        unsigned int max_ground_voxels = static_cast<unsigned int>(std::ceil(0.5 / voxel_z_resolution_));
+        // 地面厚度上限（默认 0.2m），避免把低矮障碍或边缘噪点并入地面抬高地面高度
+        unsigned int max_ground_voxels = static_cast<unsigned int>(
+          std::max(0.0, std::floor(max_ground_thickness_ / voxel_z_resolution_)));
         for (unsigned int tiz = static_cast<unsigned int>(ground_iz) + 1;
              tiz < voxel_size_z_ && (tiz - static_cast<unsigned int>(ground_iz) <= max_ground_voxels);
              tiz++) {
@@ -996,8 +1054,17 @@ void TraversabilityLayer::extractGroundInCache()
           }
         }
 
-        float ground_top_z = static_cast<float>(
-          voxel_z_origin_ + (ground_top_iz + 0.5) * voxel_z_resolution_);
+        // 命中数加权平均估计地面高度（替代取最上层体素中心），降低体素量化抖动
+        float z_sum = 0.0f;
+        float w_sum = 0.0f;
+        for (int tiz = ground_iz; tiz <= ground_top_iz; tiz++) {
+          size_t tidx = voxelIndex(uix, uiy, static_cast<unsigned int>(tiz));
+          float w = static_cast<float>(voxel_grid_[tidx].hit_count);
+          z_sum += w * static_cast<float>(voxel_z_origin_ + (tiz + 0.5) * voxel_z_resolution_);
+          w_sum += w;
+        }
+        float ground_top_z = w_sum > 0.0f ? z_sum / w_sum :
+          static_cast<float>(voxel_z_origin_ + (ground_top_iz + 0.5) * voxel_z_resolution_);
 
         size_t gidx = groundIndex(static_cast<unsigned int>(cx),
                                   static_cast<unsigned int>(cy));
@@ -1051,6 +1118,86 @@ void TraversabilityLayer::extractGroundInCache()
     "obs_ratio_nonzero=%d, voxel_ox=%.3f, voxel_oy=%.3f",
     total_scanned, ground_found, obs_ratio_nonzero,
     voxel_ox_, voxel_oy_);
+}
+
+void TraversabilityLayer::updateTerrainMemory()
+{
+  if (!terrain_memory_) return;
+  const size_t total = ground_map_.size();
+  if (terrain_memory_grid_.size() != total) {
+    terrain_memory_grid_.assign(total, TerrainMemoryCell{});
+  }
+
+  int fused = 0;
+  int rejected = 0;
+  int reset = 0;
+  int filled = 0;
+  const float gate = static_cast<float>(terrain_memory_gate_);
+  const float alpha_cfg = static_cast<float>(terrain_memory_alpha_);
+  const float max_w = static_cast<float>(terrain_memory_max_weight_);
+  // 连续冲突达到该次数后认为地形确实变化（如驶上台阶/斜坡），重置记忆
+  constexpr uint8_t kConflictReset = 3;
+
+  for (size_t idx = 0; idx < total; idx++) {
+    auto & cell = ground_map_[idx];
+    auto & mem = terrain_memory_grid_[idx];
+
+    if (cell.has_ground && !cell.is_interpolated) {
+      // 当前帧真实观测到的地面：带门限 EMA 融合
+      const float obs = cell.ground_z;
+      if (mem.weight <= 0.0f) {
+        mem.ground_z = obs;
+        mem.weight = 1.0f;
+        mem.conflicts = 0;
+        fused++;
+      } else {
+        const float diff = std::fabs(obs - mem.ground_z);
+        if (diff <= gate) {
+          float alpha = std::max(alpha_cfg, 1.0f / (mem.weight + 1.0f));
+          mem.ground_z += alpha * (obs - mem.ground_z);
+          mem.weight = std::min(max_w, mem.weight + 1.0f);
+          mem.conflicts = 0;
+          fused++;
+        } else {
+          mem.conflicts++;
+          if (mem.conflicts >= kConflictReset) {
+            // 地形确实发生变化：以当前观测重置记忆
+            mem.ground_z = obs;
+            mem.weight = 1.0f;
+            mem.conflicts = 0;
+            reset++;
+          } else {
+            // 疑似噪点/边缘异常观测：忽略观测，回退为记忆地形（不产生假落差）
+            cell.ground_z = mem.ground_z;
+            cell.max_obstacle_z = mem.ground_z;
+            cell.min_obstacle_z = mem.ground_z;
+            cell.obstacle_ratio = 0.0f;
+            cell.from_memory = true;
+            rejected++;
+            continue;
+          }
+        }
+      }
+      // 将平滑后的记忆高度回写给真实观测格子，抑制体素量化抖动
+      cell.ground_z = mem.ground_z;
+    } else if (!cell.has_ground && mem.weight > 0.0f) {
+      // 当前帧未观测到地面（盲区/点云覆盖边缘）：用记忆地形回填
+      cell.has_ground = true;
+      cell.is_interpolated = false;
+      cell.from_memory = true;
+      cell.ground_z = mem.ground_z;
+      cell.max_obstacle_z = mem.ground_z;
+      cell.min_obstacle_z = mem.ground_z;
+      cell.obstacle_ratio = 0.0f;
+      filled++;
+    }
+  }
+
+  static auto tm_clock = std::make_shared<rclcpp::Clock>(RCL_ROS_TIME);
+  RCLCPP_DEBUG_THROTTLE(
+    rclcpp::get_logger("traversability_layer"), *tm_clock, 2000,
+    "[TraversabilityLayer] updateTerrainMemory: fused=%d rejected=%d reset=%d filled=%d",
+    fused, rejected, reset, filled);
 }
 
 void TraversabilityLayer::fillGroundNearRobot()
@@ -1186,6 +1333,8 @@ void TraversabilityLayer::computeGroundSlope()
 
       float z_center = ground_map_[idx].ground_z;
       float max_diff = 0.0f;
+      float max_diff_up = 0.0f;    // 邻域比本格高（上台阶）
+      float max_diff_down = 0.0f;  // 邻域比本格低（下落）
       float slope_x = 0.0f;
       float slope_y = 0.0f;
 
@@ -1258,11 +1407,16 @@ void TraversabilityLayer::computeGroundSlope()
           size_t nidx = groundIndex(static_cast<unsigned int>(nx),
                                     static_cast<unsigned int>(ny));
           if (!ground_map_[nidx].has_ground) continue;
-          float diff = std::abs(ground_map_[nidx].ground_z - z_center);
+          float dz = ground_map_[nidx].ground_z - z_center;
+          float diff = std::abs(dz);
           if (diff > max_diff) max_diff = diff;
+          if (dz > max_diff_up) max_diff_up = dz;
+          if (-dz > max_diff_down) max_diff_down = -dz;
         }
       }
       ground_map_[idx].height_diff = max_diff;
+      ground_map_[idx].height_diff_up = max_diff_up;
+      ground_map_[idx].height_diff_down = max_diff_down;
     }
   }
 }
@@ -1325,10 +1479,29 @@ unsigned char TraversabilityLayer::computeCost(const GroundCell & cell) const
     obstacle_cost = std::max(obstacle_cost, height_cost);
   }
 
-  float height_diff = cell.height_diff;
-  if (height_diff > static_cast<float>(height_cost_start_)) {
+  // 地形高度差：区分上台阶（邻域地面高于本格）与下落（邻域地面低于本格）
+  // 上台阶容限 step_height_threshold_（向上障碍另由 obstacle_height 判定致命），
+  // 下落容限 step_down_height_threshold_（默认 2 倍，超过视为不可通行）
+  if (cell.height_diff_down > static_cast<float>(step_down_height_threshold_)) {
+    return nav2_costmap_2d::LETHAL_OBSTACLE;
+  }
+
+  if (cell.height_diff_up > static_cast<float>(height_cost_start_)) {
     float h_range = static_cast<float>(step_height_threshold_) - static_cast<float>(height_cost_start_);
-    float h_norm = height_diff - static_cast<float>(height_cost_start_);
+    float h_norm = cell.height_diff_up - static_cast<float>(height_cost_start_);
+
+    unsigned char diff_cost = 0;
+    if (h_range > 1e-6f) {
+      float ratio = h_norm / h_range;
+      if (ratio > 1.0f) ratio = 1.0f;
+      diff_cost = static_cast<unsigned char>(std::min(127.0f, ratio * 127.0f));
+    }
+    obstacle_cost = std::max(obstacle_cost, diff_cost);
+  }
+
+  if (cell.height_diff_down > static_cast<float>(height_cost_start_)) {
+    float h_range = static_cast<float>(step_down_height_threshold_) - static_cast<float>(height_cost_start_);
+    float h_norm = cell.height_diff_down - static_cast<float>(height_cost_start_);
 
     unsigned char diff_cost = 0;
     if (h_range > 1e-6f) {
@@ -1393,6 +1566,7 @@ void TraversabilityLayer::updateBounds(
     if (shift_x != 0 || shift_y != 0) {
       shiftVoxelGrid(shift_x, shift_y);
       shiftGroundMap(shift_x, shift_y);
+      shiftTerrainMemory(shift_x, shift_y);
       if (persist_cost_) {
         shiftPersistentCostMap(shift_x, shift_y);
       }
@@ -1500,6 +1674,16 @@ void TraversabilityLayer::updateCosts(
         ground_has_ground++;
         unsigned char cost = computeCost(cell);
 
+        if (cell.from_memory) {
+          // 地形记忆格子：基于记忆地形评估可通行性，并与永久 cost 记忆取较保守值
+          if (persist_cost_ && idx < persistent_cost_map_.size() &&
+              persistent_cost_map_[idx].cost != nav2_costmap_2d::NO_INFORMATION)
+          {
+            cost = std::max(cost, persistent_cost_map_[idx].cost);
+          }
+          cells_from_memory++;
+        }
+
         if (cost != nav2_costmap_2d::NO_INFORMATION) {
           cost_to_write = cost;
           cells_with_cost++;
@@ -1508,8 +1692,8 @@ void TraversabilityLayer::updateCosts(
             lethal_cells++;
           }
 
-          // 永久 cost 记忆：更新非插值格子的历史 cost
-          if (persist_cost_ && !cell.is_interpolated &&
+          // 永久 cost 记忆：仅真实观测的格子更新历史 cost（记忆回填格子不覆盖）
+          if (persist_cost_ && !cell.is_interpolated && !cell.from_memory &&
               idx < persistent_cost_map_.size())
           {
             persistent_cost_map_[idx].cost = cost;
@@ -1650,6 +1834,7 @@ void TraversabilityLayer::reset()
 {
   std::lock_guard<std::mutex> lock(mutex_);
   ground_map_.assign(ground_size_x_ * ground_size_y_, GroundCell{});
+  terrain_memory_grid_.assign(ground_size_x_ * ground_size_y_, TerrainMemoryCell{});
   voxel_grid_.clear();
   voxel_grid_valid_ = false;
   frame_counter_ = 0;
